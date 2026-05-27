@@ -6,10 +6,16 @@ const nextConfig = {
       {
         protocol: 'https',
         hostname: '*.supabase.co',
-        port: '',
-        pathname: '/storage/v1/object/public/**',
+      },
+      {
+        protocol: 'https',
+        hostname: 'picsum.photos',
       },
     ],
+  },
+  // Required for Next.js API routes to handle large payloads (base64 images)
+  experimental: {
+    serverComponentsExternalPackages: [],
   },
 }
 

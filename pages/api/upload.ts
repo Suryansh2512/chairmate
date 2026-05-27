@@ -1,160 +1,120 @@
-import { NextApiRequest, NextApiResponse } from 'next'
-import { IncomingForm, Fields, Files } from 'formidable'
-import fs from 'fs'
-import path from 'path'
+import type { NextApiRequest, NextApiResponse } from 'next'
 import { v4 as uuidv4 } from 'uuid'
 import { supabaseAdmin } from '../../lib/supabase'
-import { generateEmbedding, cosineSimilarity } from '../../lib/embeddings'
-import { analyzeChair, hashBuffer, getCompatibilityNarrative } from '../../lib/chairAnalysis'
-import { SAMPLE_COUNTRIES, Chair } from '../../lib/types'
+import { colorHistogram, cosine, analyzeFromHash, hashBytes } from '../../lib/analysis'
+import { COUNTRIES, pickConnectionMsg, compatNarrative, ChairRecord } from '../../lib/types'
 
+// We receive JSON with a base64-encoded image — no formidable needed.
 export const config = {
   api: {
-    bodyParser: false,
+    bodyParser: {
+      sizeLimit: '10mb',
+    },
   },
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method not allowed' })
-  }
+  if (req.method !== 'POST') return res.status(405).end()
 
   try {
-    // Parse multipart form
-    const { fields, files } = await parseForm(req)
-    const imageFile = Array.isArray(files.image) ? files.image[0] : files.image
-    const country = Array.isArray(fields.country) ? fields.country[0] : (fields.country || 'Unknown')
-
-    if (!imageFile) {
-      return res.status(400).json({ error: 'No image provided' })
+    const { imageBase64, mimeType, country: countryName } = req.body as {
+      imageBase64: string
+      mimeType: string
+      country?: string
     }
 
-    // Read the file
-    const fileBuffer = fs.readFileSync(imageFile.filepath)
-    const fileName = `${uuidv4()}.${getExtension(imageFile.originalFilename || 'image.jpg')}`
+    if (!imageBase64) return res.status(400).json({ error: 'No image provided' })
 
-    // Upload to Supabase Storage
-    const supabase = supabaseAdmin()
-    const { data: storageData, error: storageError } = await supabase.storage
+    // --- Decode base64 to bytes -----------------------------------------
+    const base64Data = imageBase64.includes(',')
+      ? imageBase64.split(',')[1]
+      : imageBase64
+    const imgBuffer = Buffer.from(base64Data, 'base64')
+    const imgBytes  = new Uint8Array(imgBuffer)
+
+    // --- Generate embedding + analysis ----------------------------------
+    const embedding = colorHistogram(imgBytes)
+    const hash      = hashBytes(imgBytes)
+    const analysis  = analyzeFromHash(hash)
+
+    // --- Resolve country ------------------------------------------------
+    const countryObj =
+      COUNTRIES.find(c => c.name === countryName) ??
+      COUNTRIES[Math.abs(hash) % COUNTRIES.length]
+
+    // --- Upload image to Supabase Storage --------------------------------
+    const sb       = supabaseAdmin()
+    const ext      = mimeType?.includes('png') ? 'png' : 'jpg'
+    const fileName = `${uuidv4()}.${ext}`
+
+    const { error: storageErr } = await sb.storage
       .from('chairs')
-      .upload(fileName, fileBuffer, {
-        contentType: imageFile.mimetype || 'image/jpeg',
-        cacheControl: '3600',
+      .upload(fileName, imgBuffer, {
+        contentType: mimeType ?? 'image/jpeg',
+        cacheControl: '31536000',
+        upsert: false,
       })
 
-    if (storageError) throw new Error(`Storage error: ${storageError.message}`)
+    if (storageErr) throw new Error(`Storage: ${storageErr.message}`)
 
-    const { data: { publicUrl } } = supabase.storage
-      .from('chairs')
-      .getPublicUrl(fileName)
+    const { data: { publicUrl } } = sb.storage.from('chairs').getPublicUrl(fileName)
 
-    // Generate embedding
-    const embedding = await generateEmbedding(fileBuffer)
-    const fileHash = hashBuffer(fileBuffer)
-    const analysis = analyzeChair(fileHash)
-
-    // Pick a random country if not provided
-    const countryData = SAMPLE_COUNTRIES.find(c => c.name === country)
-      || SAMPLE_COUNTRIES[Math.floor(Math.random() * SAMPLE_COUNTRIES.length)]
-
-    // Store in database
-    const { data: chairData, error: dbError } = await supabase
+    // --- Save to DB ------------------------------------------------------
+    const { data: inserted, error: dbErr } = await sb
       .from('chairs')
       .insert({
-        image_url: publicUrl,
-        embedding: JSON.stringify(embedding),
-        country: countryData.name,
-        country_flag: countryData.flag,
-        rarity_score: analysis.rarity_score,
-        chair_type: analysis.chair_type,
-        likely_owner: analysis.likely_owner,
-        uploaded_at: new Date().toISOString(),
+        image_url:        publicUrl,
+        embedding:        JSON.stringify(embedding),
+        country:          countryObj.name,
+        country_flag:     countryObj.flag,
+        chair_type:       analysis.chair_type,
+        rarity_score:     analysis.rarity_score,
+        structural_score: analysis.structural_score,
+        emotional_score:  analysis.emotional_score,
+        student_prob:     analysis.student_prob,
+        era:              analysis.era,
+        scientific_name:  analysis.scientific_name,
+        likely_owner:     analysis.likely_owner,
+        uploaded_at:      new Date().toISOString(),
       })
       .select()
       .single()
 
-    if (dbError) throw new Error(`DB error: ${dbError.message}`)
+    if (dbErr) throw new Error(`DB insert: ${dbErr.message}`)
 
-    // Find similar chairs using pgvector or JS cosine similarity fallback
-    const matches = await findSimilarChairs(supabase, embedding, chairData.id)
+    // --- Find similar chairs (JS cosine fallback) ----------------------
+    const { data: allChairs } = await sb
+      .from('chairs')
+      .select('*')
+      .neq('id', inserted.id)
+      .order('uploaded_at', { ascending: false })
+      .limit(200)
 
-    // Attach compatibility scores and narratives
-    const compatibility = matches.length > 0 ? Math.round(matches[0].similarity * 100) : 72
-    const topMatch = matches[0]
+    const matches = (allChairs ?? [])
+      .map((c: any) => {
+        let emb: number[] = []
+        try { emb = typeof c.embedding === 'string' ? JSON.parse(c.embedding) : c.embedding } catch { return null }
+        return { ...c, similarity: cosine(embedding, emb) }
+      })
+      .filter(Boolean)
+      .sort((a: any, b: any) => b.similarity - a.similarity)
+      .slice(0, 5)
+
+    const topSim = matches[0]?.similarity ?? 0
+    const compatibility = Math.max(45, Math.round(topSim * 100))
+    const topCountry = matches[0]?.country ?? 'somewhere'
 
     return res.status(200).json({
-      uploaded_chair: { ...chairData, analysis },
-      matches: matches.slice(0, 5),
+      chair:          inserted,
+      matches,
       compatibility,
-      narrative: topMatch
-        ? getCompatibilityNarrative(compatibility)
-        : 'Your chair stands alone. The first of its kind in our database. A pioneer.',
-      connection_message: topMatch
-        ? `You and someone in ${topMatch.country} have unknowingly attended the same chair meeting.`
-        : 'Your chair has been logged. Future generations will be matched to it.',
+      narrative:      compatNarrative(compatibility),
+      connection_msg: matches.length > 0
+        ? pickConnectionMsg(topCountry)
+        : 'Your chair is the first of its kind. A pioneer.',
     })
-  } catch (error: any) {
-    console.error('Upload error:', error)
-    return res.status(500).json({ error: error.message || 'Internal server error' })
+  } catch (err: any) {
+    console.error('[upload]', err)
+    return res.status(500).json({ error: err.message ?? 'Server error' })
   }
-}
-
-async function findSimilarChairs(supabase: any, embedding: number[], excludeId: string) {
-  // Try pgvector first (most efficient)
-  try {
-    const { data, error } = await supabase.rpc('find_similar_chairs', {
-      query_embedding: embedding,
-      exclude_id: excludeId,
-      match_count: 5,
-    })
-    if (!error && data) return data
-  } catch {
-    // Fall through to JS fallback
-  }
-
-  // JS cosine similarity fallback — fetch all chairs and compare in-memory
-  const { data: allChairs, error } = await supabase
-    .from('chairs')
-    .select('*')
-    .neq('id', excludeId)
-    .limit(100)
-
-  if (error || !allChairs) return []
-
-  const withSimilarity = allChairs
-    .map((chair: any) => {
-      let embeddingArray: number[] = []
-      try {
-        embeddingArray = typeof chair.embedding === 'string'
-          ? JSON.parse(chair.embedding)
-          : chair.embedding
-      } catch {
-        return null
-      }
-
-      const similarity = cosineSimilarity(embedding, embeddingArray)
-      return { ...chair, similarity }
-    })
-    .filter(Boolean)
-    .sort((a: any, b: any) => b.similarity - a.similarity)
-    .slice(0, 5)
-
-  return withSimilarity
-}
-
-function parseForm(req: NextApiRequest): Promise<{ fields: Fields; files: Files }> {
-  return new Promise((resolve, reject) => {
-    const form = new IncomingForm({
-      maxFileSize: 10 * 1024 * 1024, // 10MB
-      keepExtensions: true,
-    })
-    form.parse(req, (err, fields, files) => {
-      if (err) reject(err)
-      else resolve({ fields, files })
-    })
-  })
-}
-
-function getExtension(filename: string): string {
-  return path.extname(filename).slice(1) || 'jpg'
 }

@@ -1,37 +1,24 @@
-import { NextApiRequest, NextApiResponse } from 'next'
+import type { NextApiRequest, NextApiResponse } from 'next'
 import { supabaseAdmin } from '../../lib/supabase'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  if (req.method !== 'GET') {
-    return res.status(405).json({ error: 'Method not allowed' })
-  }
+  if (req.method !== 'GET') return res.status(405).end()
 
-  const { page = '0', limit = '20', sort = 'recent' } = req.query
+  const limit  = Math.min(Number(req.query.limit  ?? 24), 100)
+  const offset = Number(req.query.offset ?? 0)
 
   try {
-    const supabase = supabaseAdmin()
-    const offset = parseInt(page as string) * parseInt(limit as string)
-
-    let query = supabase
+    const sb = supabaseAdmin()
+    const { data, error } = await sb
       .from('chairs')
-      .select('id, image_url, country, country_flag, uploaded_at, rarity_score, chair_type, likely_owner')
-      .range(offset, offset + parseInt(limit as string) - 1)
-
-    if (sort === 'rare') {
-      query = query.order('rarity_score', { ascending: true })
-    } else if (sort === 'common') {
-      query = query.order('rarity_score', { ascending: false })
-    } else {
-      query = query.order('uploaded_at', { ascending: false })
-    }
-
-    const { data, error, count } = await query
+      .select('id,image_url,country,country_flag,chair_type,rarity_score,uploaded_at')
+      .order('uploaded_at', { ascending: false })
+      .range(offset, offset + limit - 1)
 
     if (error) throw error
-
-    return res.status(200).json({ chairs: data || [], total: count })
-  } catch (error: any) {
-    console.error('Gallery error:', error)
-    return res.status(500).json({ error: error.message })
+    res.setHeader('Cache-Control', 's-maxage=30, stale-while-revalidate=60')
+    return res.status(200).json({ chairs: data ?? [] })
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message })
   }
 }
