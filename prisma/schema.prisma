@@ -1,0 +1,88 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id         String   @id @default(uuid())
+  email      String   @unique
+  name       String?
+  emailVerified DateTime?
+  image      String?
+  accounts   Account[]
+  sessions   Session[]
+  likes      Like[]
+  savedItems SavedItem[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Chair {
+  id         Int      @id @default(autoincrement())
+  name       String
+  maker      String
+  place      String
+  era        String
+  material   String
+  category   String
+  likesCount Int      @default(0)
+  image      String
+  likedBy    Like[]
+  savedBy    SavedItem[]
+}
+
+model Like {
+  userId   String
+  chairId  Int
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chair    Chair    @relation(fields: [chairId], references: [id], onDelete: Cascade)
+
+  @@id([userId, chairId])
+}
+
+model SavedItem {
+  userId   String
+  chairId  Int
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chair    Chair    @relation(fields: [chairId], references: [id], onDelete: Cascade)
+
+  @@id([userId, chairId])
+}
