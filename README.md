@@ -42,7 +42,7 @@ ChairMate is a global community platform for chair enthusiasts. It allows users 
    ```bash
    cp .env.example .env
    ```
-   Add `DATABASE_URL`, `AUTH_SECRET`, `GITHUB_ID`, and `GITHUB_SECRET` to the `.env` file.
+   Add `DATABASE_URL`, `AUTH_SECRET`, and the OAuth credentials from `.env.example` to the `.env` file.
 
 4. **Database Migration**
    ```bash
@@ -59,7 +59,7 @@ ChairMate is a global community platform for chair enthusiasts. It allows users 
 ## Deploy to Vercel
 
 1. Create a PostgreSQL database with Neon, Supabase, or Vercel Postgres and copy its connection string.
-2. Create a GitHub OAuth App. Set the callback URL to `https://YOUR_DOMAIN/api/auth/callback/github` (and the matching localhost URL for development).
+2. Create GitHub and Google OAuth apps. Use callback URLs `https://YOUR_DOMAIN/api/auth/callback/github` and `https://YOUR_DOMAIN/api/auth/callback/google` (and matching localhost URLs for development).
 3. Import the repository into Vercel and add the variables from `.env.example`. Generate a new production `AUTH_SECRET`.
 4. After the first deployment, run `pnpm db:deploy` and `pnpm db:seed` with the hosted `DATABASE_URL`, or run those commands from a local shell using the production connection string.
 
