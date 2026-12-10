@@ -8,56 +8,34 @@ import { COUNTRIES, UploadResponse } from '../lib/types'
 
 type Stage = 'landing' | 'loading' | 'result'
 
-// ── Mock result for demo / when API is unavailable ────────────
-function mockResult(previewUrl: string, country: string): UploadResponse {
-  const c = COUNTRIES.find(x => x.name === country) ?? COUNTRIES[0]
-  const match = COUNTRIES[3]
-  return {
-    chair: {
-      id: 'demo',
-      image_url: previewUrl,
-      country: c.name,
-      country_flag: c.flag,
-      chair_type: 'Standard Academic Plastic',
-      rarity_score: 72,
-      structural_score: 61,
-      emotional_score: 44,
-      student_prob: 83,
-      era: 'Post-IKEA Democratization Era (2003–present)',
-      scientific_name: 'Sedia vulgaris domesticus',
-      likely_owner: 'Engineering student, 3rd year',
-      uploaded_at: new Date().toISOString(),
-    },
-    matches: [{
-      id: 'demo-m1',
-      image_url: 'https://picsum.photos/seed/matchchair/400/400',
-      country: match.name,
-      country_flag: match.flag,
-      chair_type: 'Standard Academic Plastic',
-      rarity_score: 68,
-      structural_score: 55,
-      emotional_score: 40,
-      student_prob: 79,
-      era: 'Post-IKEA Democratization Era (2003–present)',
-      scientific_name: 'Sedia vulgaris domesticus',
-      likely_owner: 'PhD candidate (Year 7)',
-      uploaded_at: new Date(Date.now() - 86400000).toISOString(),
-      similarity: 0.91,
-    }],
-    compatibility: 91,
-    narrative: "An almost impossible match. The chairs share a soul.",
-    connection_msg: `You and someone in ${match.name} have unknowingly attended the same chair meeting.`,
-  }
-}
+// ── Shrink the photo in the browser before upload ─────────────
+// Phone photos are often 5–10 MB; Vercel rejects bodies over 4.5 MB.
+// Re-encoding through a canvas also drops EXIF data (including GPS).
+const MAX_SIDE = 1600
+const MAX_FILE_BYTES = 25 * 1024 * 1024
 
-// ── Convert File to base64 ────────────────────────────────────
-function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload  = () => resolve(reader.result as string)
-    reader.onerror = reject
-    reader.readAsDataURL(file)
-  })
+async function shrinkToDataUrl(file: File): Promise<string> {
+  const url = URL.createObjectURL(file)
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image()
+      el.onload  = () => resolve(el)
+      el.onerror = () => reject(new Error('decode'))
+      el.src = url
+    })
+    const scale  = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight))
+    const canvas = document.createElement('canvas')
+    canvas.width  = Math.max(1, Math.round(img.naturalWidth  * scale))
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale))
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('canvas')
+    ctx.fillStyle = '#fff'   // transparent PNGs get a white background
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+    return canvas.toDataURL('image/jpeg', 0.85)
+  } finally {
+    URL.revokeObjectURL(url)
+  }
 }
 
 export default function Home() {
@@ -65,40 +43,50 @@ export default function Home() {
   const [preview,  setPreview]  = useState('')
   const [result,   setResult]   = useState<UploadResponse | null>(null)
   const [country,  setCountry]  = useState('')
+  const [error,    setError]    = useState('')
   const uploadRef = useRef<HTMLDivElement>(null)
 
+  function fail(message: string) {
+    setError(message)
+    setStage('landing')
+    setPreview('')
+    // wait for the landing page to render, then bring the error into view
+    setTimeout(() => uploadRef.current?.scrollIntoView({ behavior: 'smooth' }), 50)
+  }
+
   async function handleFile(file: File) {
-    const previewUrl = URL.createObjectURL(file)
-    setPreview(previewUrl)
+    setError('')
+    if (!file.type.startsWith('image/')) return fail('That file is not an image.')
+    if (file.size > MAX_FILE_BYTES) return fail('That photo is over 25 MB. Try a smaller one.')
+
+    let dataUrl: string
+    try {
+      dataUrl = await shrinkToDataUrl(file)
+    } catch {
+      return fail('Your browser could not read that photo. Try a JPG or PNG.')
+    }
+
+    setPreview(dataUrl)
     setStage('loading')
 
     try {
-      const base64 = await fileToBase64(file)
       const resp = await fetch('/api/upload', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          imageBase64: base64,
-          mimeType: file.type,
+          imageBase64: dataUrl,
           country: country || undefined,
         }),
       })
-
-      if (!resp.ok) {
-        const err = await resp.json().catch(() => ({}))
-        console.error('Upload failed:', err)
-        // Fall back to demo mode rather than crashing
-        setResult(mockResult(previewUrl, country || COUNTRIES[0].name))
-      } else {
-        const data = await resp.json()
-        setResult(data)
+      const data = await resp.json().catch(() => null)
+      if (!resp.ok || !data) {
+        return fail(data?.error ?? `Upload failed (${resp.status}). Please try again.`)
       }
-    } catch (e) {
-      console.error('Network error, showing demo result:', e)
-      setResult(mockResult(previewUrl, country || COUNTRIES[0].name))
+      setResult(data as UploadResponse)
+      setStage('result')
+    } catch {
+      fail('Could not reach the chair network. Check your connection and try again.')
     }
-
-    setStage('result')
   }
 
   function reset() {
@@ -185,6 +173,12 @@ export default function Home() {
                 ))}
               </select>
             </div>
+
+            {error && (
+              <div role="alert" className="mb-5 border border-red-800/30 bg-red-50 rounded-lg px-4 py-3 font-mono text-xs text-red-900">
+                {error}
+              </div>
+            )}
 
             <UploadZone onFile={handleFile} />
 
