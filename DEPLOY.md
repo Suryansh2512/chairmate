@@ -1,9 +1,8 @@
 # ChairMate — Complete Deployment & Growth Guide
 
-## ✅ Build Status
-This project builds clean on Next.js 14.2.29. Zero external parser dependencies.
-The upload API uses base64-encoded JSON instead of multipart/formidable — 
-that was the root cause of your previous error.
+## Build
+Run `npm run build` before you push. Vercel runs the same command and will fail the
+deploy if it fails locally.
 
 ---
 
@@ -46,14 +45,13 @@ git push -u origin main
    - Toggle **Public** ON
    - Click Create
 
-5. **Storage → Policies** → Add policy on `chairs` bucket:
-   - Name: `public-read-write`
-   - Allowed operations: SELECT, INSERT
-   - Target roles: `anon`
+5. **Do not** add an INSERT policy for `anon` on the bucket. A public bucket is
+   already readable by URL, and uploads go through the API with the service role key.
+   An anon INSERT policy would let anyone upload any file to your storage.
+   If you added one earlier (older versions of this guide said to), delete it.
 
-6. **Settings → API** → Copy three values:
+6. **Settings → API** → Copy two values:
    - Project URL
-   - anon public key
    - service_role key (secret — never commit this)
 
 ---
@@ -69,7 +67,6 @@ git push -u origin main
    | Variable | Value |
    |---|---|
    | `NEXT_PUBLIC_SUPABASE_URL` | Your project URL |
-   | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Your anon key |
    | `SUPABASE_SERVICE_ROLE_KEY` | Your service role key |
 
 4. Click **Deploy**. Takes ~2 min. You'll get a URL like `chairmate.vercel.app`.
@@ -110,8 +107,9 @@ The app generates a **128-dimensional color histogram** from each uploaded image
 - 32 bins for Blue channel
 - 32 bins for luminance
 
-It then finds chairs with the highest cosine similarity. This works surprisingly well 
-for matching plastic chairs (similar color profiles = similar chairs).
+It then finds chairs with the highest cosine similarity. This compares the colours of
+the whole photo, so the background matters more than the chair. Good enough for a joke
+launch; use CLIP (below) if you want matches that look right.
 
 ### Upgrade 1: CLIP embeddings (major improvement, free)
 CLIP (from OpenAI) understands image *content*, not just color.
@@ -122,7 +120,7 @@ It would match chairs by shape, style, and material.
 "@xenova/transformers": "^2.17.0"
 ```
 
-Then in `lib/analysis.ts`, replace `colorHistogram()` with:
+Then in `processImage()` in `lib/analysis.ts`, replace the `colorHistogram()` call with:
 
 ```typescript
 import { pipeline } from '@xenova/transformers'
@@ -158,7 +156,8 @@ Uncomment the pgvector section at the bottom of `supabase-setup.sql`:
 1. Enable pgvector extension in Supabase
 2. Add `embedding_vec vector(128)` column
 3. Create IVFFlat index
-4. Use the `match_chairs()` SQL function
+4. Change `pages/api/upload.ts` to call the `match_chairs()` SQL function
+   (it does not do this yet) and to write `embedding_vec` on insert
 
 This gives you sub-10ms similarity search on millions of chairs.
 
