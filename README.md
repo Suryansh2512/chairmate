@@ -64,16 +64,19 @@ npm run dev
 ## Architecture
 
 ```
-User uploads chair photo
+User picks a chair photo
         ↓
-POST /api/upload
+Browser shrinks it to max 1600px JPEG (keeps the request under Vercel's 4.5 MB limit)
         ↓
-1. Parse multipart form (formidable)
-2. Upload image → Supabase Storage
-3. Generate embedding (color histogram or CLIP)
-4. Store chair + embedding → PostgreSQL
-5. Find similar chairs (cosine similarity)
-6. Return top 5 matches + analysis
+POST /api/upload  (JSON with base64 image)
+        ↓
+1. Decode + validate with sharp (rejects non-images)
+2. Re-encode to 1024px JPEG, stripping EXIF/GPS metadata
+3. Colour histogram embedding from the decoded pixels
+4. Upload image → Supabase Storage
+5. Store chair + embedding → PostgreSQL
+6. Compare against the 500 newest chairs that have an embedding (cosine similarity)
+7. Return top 5 matches + analysis
         ↓
 Match screen renders
 ```
@@ -82,41 +85,28 @@ Match screen renders
 
 ## Embedding Pipeline
 
-### Demo Mode (default)
-Uses a 128-dimensional color histogram vector:
-- 32 bins each for R, G, B channels + 32 luminance bins
-- Works without any external API
-- Matches chairs by color profile (surprisingly effective for plastic chairs)
+### Current: colour histogram
+`processImage()` in `lib/analysis.ts` decodes the photo, shrinks it to 64×64 and builds a
+128-number vector: 32 bins each for R, G, B and luminance.
 
-### Production Mode
-Replace `generateEmbedding()` in `lib/embeddings.ts` with CLIP:
+Be honest about what this does: it compares the **colours of the whole photo**, not the
+shape of the chair. The background dominates. A red chair on a beige wall matches a blue
+chair on a beige wall better than the same red chair on a dark floor.
 
-**Option A — @xenova/transformers (free, on-device)**
-```bash
-npm install @xenova/transformers
-```
-Uncomment the `generateCLIPEmbedding` path in `lib/embeddings.ts`.
+The "chair report" (type, era, scores, owner) is picked from a hash of the pixels. Same
+photo gives the same report; a different photo of the same chair gives a different one.
 
-**Option B — Replicate API (easiest)**
-```typescript
-const response = await fetch('https://api.replicate.com/v1/predictions', {
-  method: 'POST',
-  headers: { Authorization: `Token ${process.env.REPLICATE_API_TOKEN}` },
-  body: JSON.stringify({
-    version: 'openai/clip:...',
-    input: { image: imageUrl }
-  })
-})
-```
+### Upgrade: CLIP embeddings
+To match by what the chair actually looks like, replace the embedding in
+`processImage()` with a CLIP image embedding (for example via Replicate, or
+`@xenova/transformers` if your server has the memory). See DEPLOY.md, Part 3.
+CLIP vectors are 512 numbers, so `parseEmbedding()` and the SQL column size must change too.
 
-**Option C — OpenAI embeddings with vision**
-Generate a description via GPT-4V, then embed the description.
-
-### pgvector (production similarity search)
-1. Enable pgvector in Supabase: `CREATE EXTENSION vector`
-2. Change `embedding TEXT` → `embedding vector(512)` in the schema
-3. Uncomment the `find_similar_chairs` function in `supabase-setup.sql`
-4. The API route will automatically use it
+### pgvector
+The matching loop runs in JavaScript and only looks at the newest 500 chairs. For more
+than that, use the commented pgvector section at the bottom of `supabase-setup.sql`.
+The API route does **not** use it yet; you would need to switch `pages/api/upload.ts`
+to call the `match_chairs()` function.
 
 ---
 
@@ -136,12 +126,11 @@ chairmate/
 │   ├── UploadZone.tsx     # Drag-and-drop image upload
 │   ├── LoadingScreen.tsx  # The scientific investigation
 │   ├── MatchScreen.tsx    # Match reveal + chair report
-│   └── GlobalGallery.tsx  # Scrolling global chair registry
+│   └── Gallery.tsx        # Scrolling global chair registry
 ├── lib/
-│   ├── supabase.ts        # Supabase client
+│   ├── supabase.ts        # Server-only Supabase client
 │   ├── types.ts           # Types, constants, loading messages
-│   ├── embeddings.ts      # Image embedding pipeline
-│   └── chairAnalysis.ts   # Chair personality analysis
+│   └── analysis.ts        # Image decoding, embedding, chair report
 ├── styles/
 │   └── globals.css        # Grain texture, animations, typography
 ├── supabase-setup.sql     # Database schema + RLS
@@ -153,22 +142,21 @@ chairmate/
 ## Customization
 
 ### Loading messages
-Edit `LOADING_MESSAGES` in `lib/types.ts`. The more absurdly specific, the better.
+Edit `LOADING_MSGS` in `lib/types.ts`. The more absurdly specific, the better.
 
 ### Chair analysis
-Edit `analyzeChair()` in `lib/chairAnalysis.ts` to change chair personality traits, eras, and scientific classifications.
+Edit `analyzeFromHash()` in `lib/analysis.ts` and the `CHAIR_TYPES`, `ERAS`, `SCI_NAMES` and `LIKELY_OWNERS` lists in `lib/types.ts`.
 
 ### Countries
-Add more countries to `SAMPLE_COUNTRIES` in `lib/types.ts`.
+Add more countries to `COUNTRIES` in `lib/types.ts`.
 
 ---
 
-## Demo Mode
+## Without a backend
 
-If no Supabase credentials are configured, the app falls back to:
-- Mock match results from `generateMockResult()` in `pages/index.tsx`
-- Sample chairs from `picsum.photos` in `GlobalGallery.tsx`
-- Full UI experience, no backend required
+If the Supabase variables are missing, the page still loads and the gallery shows sample
+chairs, but uploads show an error ("The chair network is offline"). There is no fake
+match result: an earlier version showed one whenever anything failed, which hid real bugs.
 
 ---
 
