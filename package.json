@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "backfill": "tsx --env-file=.env.local scripts/backfill-embeddings.ts"
+    "backfill": "tsx --env-file=.env.local scripts/backfill-embeddings.ts",
+    "text-embeddings": "tsx scripts/build-text-embeddings.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "^3.8.1",

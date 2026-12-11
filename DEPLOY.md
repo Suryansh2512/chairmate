@@ -131,8 +131,9 @@ Uncomment the pgvector section at the bottom of `supabase-setup.sql`:
 
 This gives you sub-10ms similarity search on millions of chairs.
 
-### Upgrade 3: GPT-4 Vision for real chair analysis
-Replace `analyzeFromHash()` in `lib/analysis.ts`:
+### Upgrade 3: GPT-4 Vision for a written chair analysis
+The report already comes from the photo (CLIP, see README). A vision LLM could add
+free-form text, like a fun fact, on top of `buildReport()` in `lib/report.ts`:
 
 ```typescript
 const response = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -151,7 +152,7 @@ const response = await fetch('https://api.openai.com/v1/chat/completions', {
 })
 ```
 
-Cost: ~$0.005 per image. Makes the analysis real instead of deterministic.
+Cost: ~$0.005 per image, plus an API key and a few seconds per upload.
 
 ---
 
@@ -231,7 +232,7 @@ Once you have traction, in priority order:
 
 5. **Chair Hall of Fame** — community votes on categories (Most Tragic, Most Aspirational, Most Likely to Survive a Fire).
 
-6. **Real chair report** — CLIP can also score a photo against text like "an office chair" or "a mid-century armchair", which would replace the hash-based chair type and era.
+6. **Registry-based rarity** — count how many chairs in the registry look like yours. Tried and dropped for now: in real photos CLIP only weakly separates kinds of chair, so the count was noise. Worth retrying with a chair-cropping step first.
 
 ---
 
