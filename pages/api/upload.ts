@@ -4,6 +4,7 @@ import { supabaseAdmin, BackendNotConfiguredError } from '../../lib/supabase'
 import {
   cosine, analyzeFromHash, processImage, parseEmbedding, InvalidImageError,
 } from '../../lib/analysis'
+import { matchScore } from '../../lib/clip'
 import { COUNTRIES, pickConnectionMsg, compatNarrative, MatchedChair } from '../../lib/types'
 
 // The browser shrinks photos before sending them (see pages/index.tsx), so a
@@ -94,8 +95,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (dbErr || !inserted) throw new Error(`DB insert: ${dbErr?.message ?? 'no row returned'}`)
     const chair = inserted as unknown as Omit<MatchedChair, 'similarity'>
 
-    // --- Find similar chairs (JS cosine) --------------------------------
-    // Only chairs with a valid embedding can be compared. Seed rows have none.
+    // --- Find similar chairs (CLIP embeddings, cosine in JS) -------------
+    // Only chairs with a valid CLIP embedding can be compared. Seed rows and
+    // rows from the old colour-histogram version are skipped until
+    // `npm run backfill` re-embeds them.
     const { data: candidates, error: candErr } = await sb
       .from('chairs')
       .select(`${PUBLIC_COLUMNS},embedding`)
@@ -114,10 +117,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       matches.push({ ...(rest as unknown as Omit<MatchedChair, 'similarity'>), similarity: cosine(embedding, emb) })
     }
     matches.sort((a, b) => b.similarity - a.similarity)
-    const top5 = matches.slice(0, 5)
+    // similarity goes out as a 0..1 match score, not the raw cosine
+    const top5 = matches.slice(0, 5).map(m => ({ ...m, similarity: matchScore(m.similarity) }))
 
-    const topSim = top5[0]?.similarity ?? 0
-    const compatibility = top5.length > 0 ? Math.max(45, Math.round(topSim * 100)) : 0
+    const compatibility = top5.length > 0 ? Math.round(top5[0].similarity * 100) : 0
 
     return res.status(200).json({
       chair,

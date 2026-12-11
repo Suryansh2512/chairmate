@@ -1,4 +1,5 @@
 import sharp from 'sharp'
+import { clipEmbedding, CLIP_DIMS } from './clip'
 import {
   CHAIR_TYPES, LIKELY_OWNERS, ERAS, SCI_NAMES,
 } from './types'
@@ -14,40 +15,6 @@ export function hashBytes(bytes: Uint8Array): number {
   return h
 }
 
-/** Generate a 128-dim color histogram embedding from decoded RGB pixels
- *  (3 bytes per pixel, as produced by sharp's raw() output).
- *  32 bins each for R, G, B channels + 32 luminance bins.
- *  This is the MVP similarity approach: it matches by colour, not shape.
- */
-export function colorHistogram(rgb: Uint8Array): number[] {
-  const BINS = 32
-  const r = new Float32Array(BINS)
-  const g = new Float32Array(BINS)
-  const b = new Float32Array(BINS)
-  const l = new Float32Array(BINS)
-  let count = 0
-
-  for (let i = 0; i + 2 < rgb.length; i += 3) {
-    const rv = rgb[i]
-    const gv = rgb[i + 1]
-    const bv = rgb[i + 2]
-    r[(rv * BINS) >> 8]++
-    g[(gv * BINS) >> 8]++
-    b[(bv * BINS) >> 8]++
-    const lv = Math.min(255, Math.round(0.299 * rv + 0.587 * gv + 0.114 * bv))
-    l[(lv * BINS) >> 8]++
-    count++
-  }
-
-  if (count === 0) return new Array(128).fill(0)
-
-  const out: number[] = []
-  for (const arr of [r, g, b, l]) {
-    for (let i = 0; i < BINS; i++) out.push(arr[i] / count)
-  }
-  return out
-}
-
 export class InvalidImageError extends Error {}
 
 const ALLOWED_FORMATS = new Set(['jpeg', 'png', 'webp', 'gif', 'avif', 'tiff'])
@@ -55,6 +22,7 @@ const ALLOWED_FORMATS = new Set(['jpeg', 'png', 'webp', 'gif', 'avif', 'tiff'])
 export interface ProcessedImage {
   /** Re-encoded JPEG, max 1024px, with all metadata (EXIF, GPS) removed */
   jpeg: Buffer
+  /** CLIP image embedding (512 numbers, length 1) */
   embedding: number[]
   hash: number
 }
@@ -75,21 +43,24 @@ export async function processImage(input: Buffer): Promise<ProcessedImage> {
   // rotate() applies the EXIF orientation before metadata is dropped
   const base = sharp(input, { limitInputPixels: 50_000_000 }).rotate()
 
-  const [jpeg, pixels] = await Promise.all([
+  const [jpeg, small] = await Promise.all([
     base.clone()
       .resize(1024, 1024, { fit: 'inside', withoutEnlargement: true })
       .jpeg({ quality: 82 })
       .toBuffer(),
+    // Shortest side 224px: the size CLIP looks at. Transparent areas become
+    // white so PNG cut-outs look like product photos.
     base.clone()
-      .resize(64, 64, { fit: 'fill' })
-      .removeAlpha()
+      .resize(224, 224, { fit: 'outside' })
+      .flatten({ background: '#ffffff' })
       .toColourspace('srgb')
       .raw()
-      .toBuffer(),
+      .toBuffer({ resolveWithObject: true }),
   ])
 
-  const rgb = new Uint8Array(pixels)
-  return { jpeg, embedding: colorHistogram(rgb), hash: hashBytes(rgb) }
+  const rgb = new Uint8Array(small.data)
+  const embedding = await clipEmbedding(rgb, small.info.width, small.info.height)
+  return { jpeg, embedding, hash: hashBytes(rgb) }
 }
 
 /** Parse a stored embedding; returns null if missing or malformed */
@@ -98,7 +69,7 @@ export function parseEmbedding(raw: unknown): number[] | null {
   if (typeof raw === 'string') {
     try { v = JSON.parse(raw) } catch { return null }
   }
-  if (!Array.isArray(v) || v.length !== 128) return null
+  if (!Array.isArray(v) || v.length !== CLIP_DIMS) return null
   if (!v.every(x => typeof x === 'number' && Number.isFinite(x))) return null
   return v as number[]
 }

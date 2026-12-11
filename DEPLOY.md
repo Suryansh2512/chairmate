@@ -100,68 +100,38 @@ The more variety in countries and chair types, the better the first impression.
 
 ## PART 3: HOW THE MATCHING WORKS + HOW TO IMPROVE IT
 
-### Current approach (MVP)
-The app generates a **128-dimensional color histogram** from each uploaded image:
-- 32 bins for Red channel
-- 32 bins for Green channel  
-- 32 bins for Blue channel
-- 32 bins for luminance
+### Current approach: CLIP
+Each upload gets a 512-number CLIP image embedding (`lib/clip.ts`), computed on the
+server with the open `Xenova/clip-vit-base-patch32` model. Matches are the chairs with
+the highest cosine similarity among the newest 500. See the README for measured accuracy.
 
-It then finds chairs with the highest cosine similarity. This compares the colours of
-the whole photo, so the background matters more than the chair. Good enough for a joke
-launch; use CLIP (below) if you want matches that look right.
+What this means for deploying:
+- **No extra keys or services.** The model (~89 MB) downloads from Hugging Face on the
+  first request of a cold function and is cached in `/tmp`. That request takes ~5 s;
+  later ones ~0.1 s.
+- **Function size:** `next.config.js` leaves out onnxruntime's 343 MB GPU library, which
+  keeps the upload function around 120 MB, under Vercel's 250 MB limit.
+- **Memory:** ~450 MB while running. The default function memory is enough.
+- **After deploying over an older version,** run `npm run backfill` locally (with
+  `.env.local` filled in) so chairs uploaded before the switch can be matched again.
 
-### Upgrade 1: CLIP embeddings (major improvement, free)
-CLIP (from OpenAI) understands image *content*, not just color.
-It would match chairs by shape, style, and material.
+### Upgrade 1: bundle the model
+If you'd rather not depend on Hugging Face at runtime, download the model files into the
+repo (or at build time), set `env.localModelPath` in `lib/clip.ts` and include the folder
+with `outputFileTracingIncludes` in `next.config.js`.
 
-```bash
-# Add to package.json dependencies:
-"@xenova/transformers": "^2.17.0"
-```
-
-Then in `processImage()` in `lib/analysis.ts`, replace the `colorHistogram()` call with:
-
-```typescript
-import { pipeline } from '@xenova/transformers'
-
-async function clipEmbedding(imageBytes: Uint8Array): Promise<number[]> {
-  const extractor = await pipeline('feature-extraction', 'Xenova/clip-vit-base-patch32')
-  const result = await extractor(imageBytes, { pooling: 'mean', normalize: true })
-  return Array.from(result.data)
-}
-```
-
-⚠️ CLIP runs ~3–5 seconds per image on Vercel's serverless functions and needs 
-~500MB memory. Use Vercel Pro tier or switch to Replicate API (below).
-
-### Upgrade 2: Replicate API (easiest CLIP, costs ~$0.001/image)
-```typescript
-const response = await fetch('https://api.replicate.com/v1/predictions', {
-  method: 'POST',
-  headers: {
-    'Authorization': `Token ${process.env.REPLICATE_API_TOKEN}`,
-    'Content-Type': 'application/json',
-  },
-  body: JSON.stringify({
-    version: 'andreasjansson/clip-features:...',
-    input: { image: `data:image/jpeg;base64,${base64}` }
-  })
-})
-```
-
-### Upgrade 3: pgvector (fast similarity at scale)
+### Upgrade 2: pgvector (fast similarity at scale)
 Once you have 1000+ chairs, the JS cosine loop slows down.
 Uncomment the pgvector section at the bottom of `supabase-setup.sql`:
 1. Enable pgvector extension in Supabase
-2. Add `embedding_vec vector(128)` column
+2. Add `embedding_vec vector(512)` column
 3. Create IVFFlat index
 4. Change `pages/api/upload.ts` to call the `match_chairs()` SQL function
    (it does not do this yet) and to write `embedding_vec` on insert
 
 This gives you sub-10ms similarity search on millions of chairs.
 
-### Upgrade 4: GPT-4 Vision for real chair analysis
+### Upgrade 3: GPT-4 Vision for real chair analysis
 Replace `analyzeFromHash()` in `lib/analysis.ts`:
 
 ```typescript
@@ -261,7 +231,7 @@ Once you have traction, in priority order:
 
 5. **Chair Hall of Fame** — community votes on categories (Most Tragic, Most Aspirational, Most Likely to Survive a Fire).
 
-6. **Real CLIP embeddings** — semantic matching instead of color matching.
+6. **Real chair report** — CLIP can also score a photo against text like "an office chair" or "a mid-century armchair", which would replace the hash-based chair type and era.
 
 ---
 

@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS chairs (
   era              TEXT NOT NULL DEFAULT 'Unknown',
   scientific_name  TEXT NOT NULL DEFAULT 'Sedia incognita',
   likely_owner     TEXT NOT NULL DEFAULT 'Unknown',
-  embedding        TEXT,          -- JSON-encoded float array (128-dim)
+  embedding        TEXT,          -- JSON-encoded CLIP embedding (512 floats)
   uploaded_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -68,13 +68,13 @@ ON CONFLICT DO NOTHING;
 --
 -- CREATE EXTENSION IF NOT EXISTS vector;
 --
--- ALTER TABLE chairs ADD COLUMN IF NOT EXISTS embedding_vec vector(128);
+-- ALTER TABLE chairs ADD COLUMN IF NOT EXISTS embedding_vec vector(512);
 --
 -- CREATE INDEX ON chairs USING ivfflat (embedding_vec vector_cosine_ops)
 --   WITH (lists = 10);
 --
 -- CREATE OR REPLACE FUNCTION match_chairs(
---   query_embedding vector(128),
+--   query_embedding vector(512),
 --   exclude_id UUID,
 --   match_count INT DEFAULT 5
 -- )
