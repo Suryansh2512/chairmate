@@ -37,7 +37,7 @@ export const LOADING_MSGS = [
   'Cross-referencing with 47 national chair databases...',
   'Evaluating structural integrity under academic stress...',
   'Identifying country of manufacture...',
-  'Running chromatic similarity analysis...',
+  'Comparing shape, style and material...',
   'Detecting signs of long-term commitment to this chair...',
   'Consulting the Bureau of Chair Affairs...',
   'Mapping global chair migration patterns...',
