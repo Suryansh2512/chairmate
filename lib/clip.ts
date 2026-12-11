@@ -54,15 +54,20 @@ export async function clipEmbedding(rgb: Uint8Array, width: number, height: numb
   return v.map(x => Math.round((x / norm) * 1e5) / 1e5)
 }
 
-// Raw CLIP cosine scores between any two chair photos sit in a narrow band
-// (roughly 0.75 to 0.99), so showing them as "87%" would make every pair look
-// alike. Measured on 100 product photos of 32 chairs plus tables and sofas:
-//   chair vs table/sofa  median 0.81
-//   two different chairs median 0.88
-//   same chair, new shot median 0.94
-// This maps 0.80 -> 0% and 0.97 -> 100%, so those land near 5%, 45% and 85%.
-const SCORE_FLOOR = 0.80
-const SCORE_CEIL = 0.97
+// Raw CLIP cosine scores never reach 0, so showing them as-is would make any
+// two chairs look alike. Measured:
+//   real-world photos (ImageNet: folding, rocking, barber chairs, thrones)
+//     different kinds of chair   median 0.63
+//     best match in a 300-chair registry   median 0.82 (p10 0.70, p90 0.89)
+//   clean catalog shots on white (100 photos of 32 armchairs)
+//     two different chairs  median 0.88
+//     same chair, new shot  median 0.94
+// This maps 0.60 -> 0% and 0.95 -> 100%: a typical real best match shows
+// about 63%, unrelated chairs under 10%, the same chair in catalog shots ~97%.
+// Catalog shots against each other read high (white backgrounds look alike),
+// but uploads are mostly phone photos.
+const SCORE_FLOOR = 0.60
+const SCORE_CEIL = 0.95
 
 /** Turn a raw CLIP cosine similarity into a 0..1 match score for display. */
 export function matchScore(cosineSim: number): number {

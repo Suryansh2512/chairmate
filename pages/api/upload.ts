@@ -2,9 +2,10 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { v4 as uuidv4 } from 'uuid'
 import { supabaseAdmin, BackendNotConfiguredError } from '../../lib/supabase'
 import {
-  cosine, analyzeFromHash, processImage, parseEmbedding, InvalidImageError,
+  cosine, processImage, parseEmbedding, InvalidImageError,
 } from '../../lib/analysis'
 import { matchScore } from '../../lib/clip'
+import { buildReport } from '../../lib/report'
 import { COUNTRIES, pickConnectionMsg, compatNarrative, MatchedChair } from '../../lib/types'
 
 // The browser shrinks photos before sending them (see pages/index.tsx), so a
@@ -49,15 +50,42 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     // --- Validate, strip metadata, embed --------------------------------
     const { jpeg, embedding, hash } = await processImage(imgBuffer)
-    const analysis = analyzeFromHash(hash)
 
     // --- Resolve country ------------------------------------------------
     const countryObj =
       COUNTRIES.find(c => c.name === countryName) ??
       COUNTRIES[Math.abs(hash) % COUNTRIES.length]
 
+    const sb = supabaseAdmin()
+
+    // --- Find similar chairs (CLIP embeddings, cosine in JS) -------------
+    // Only chairs with a valid CLIP embedding can be compared. Seed rows and
+    // rows from the old colour-histogram version are skipped until
+    // `npm run backfill` re-embeds them.
+    const { data: candidates, error: candErr } = await sb
+      .from('chairs')
+      .select(`${PUBLIC_COLUMNS},embedding`)
+      .not('embedding', 'is', null)
+      .order('uploaded_at', { ascending: false })
+      .limit(500)
+
+    if (candErr) throw new Error(`DB select: ${candErr.message}`)
+
+    const matches: MatchedChair[] = []
+    for (const row of (candidates ?? []) as unknown as Record<string, unknown>[]) {
+      const emb = parseEmbedding(row.embedding)
+      if (!emb) continue
+      const { embedding: _omit, ...rest } = row
+      matches.push({ ...(rest as unknown as Omit<MatchedChair, 'similarity'>), similarity: cosine(embedding, emb) })
+    }
+    matches.sort((a, b) => b.similarity - a.similarity)
+    // similarity goes out as a 0..1 match score, not the raw cosine
+    const top5 = matches.slice(0, 5).map(m => ({ ...m, similarity: matchScore(m.similarity) }))
+
+    // --- Chair report, read from the photo by CLIP ----------------------
+    const analysis = buildReport(embedding)
+
     // --- Upload image to Supabase Storage --------------------------------
-    const sb       = supabaseAdmin()
     const fileName = `${uuidv4()}.jpg`
 
     const { error: storageErr } = await sb.storage
@@ -94,31 +122,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (dbErr || !inserted) throw new Error(`DB insert: ${dbErr?.message ?? 'no row returned'}`)
     const chair = inserted as unknown as Omit<MatchedChair, 'similarity'>
-
-    // --- Find similar chairs (CLIP embeddings, cosine in JS) -------------
-    // Only chairs with a valid CLIP embedding can be compared. Seed rows and
-    // rows from the old colour-histogram version are skipped until
-    // `npm run backfill` re-embeds them.
-    const { data: candidates, error: candErr } = await sb
-      .from('chairs')
-      .select(`${PUBLIC_COLUMNS},embedding`)
-      .neq('id', chair.id)
-      .not('embedding', 'is', null)
-      .order('uploaded_at', { ascending: false })
-      .limit(500)
-
-    if (candErr) throw new Error(`DB select: ${candErr.message}`)
-
-    const matches: MatchedChair[] = []
-    for (const row of (candidates ?? []) as unknown as Record<string, unknown>[]) {
-      const emb = parseEmbedding(row.embedding)
-      if (!emb) continue
-      const { embedding: _omit, ...rest } = row
-      matches.push({ ...(rest as unknown as Omit<MatchedChair, 'similarity'>), similarity: cosine(embedding, emb) })
-    }
-    matches.sort((a, b) => b.similarity - a.similarity)
-    // similarity goes out as a 0..1 match score, not the raw cosine
-    const top5 = matches.slice(0, 5).map(m => ({ ...m, similarity: matchScore(m.similarity) }))
 
     const compatibility = top5.length > 0 ? Math.round(top5[0].similarity * 100) : 0
 

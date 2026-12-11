@@ -1,8 +1,5 @@
 import sharp from 'sharp'
 import { clipEmbedding, CLIP_DIMS } from './clip'
-import {
-  CHAIR_TYPES, LIKELY_OWNERS, ERAS, SCI_NAMES,
-} from './types'
 
 /** FNV-1a hash of a byte array (first 2000 bytes) */
 export function hashBytes(bytes: Uint8Array): number {
@@ -83,30 +80,4 @@ export function cosine(a: number[], b: number[]): number {
     nb  += b[i] * b[i]
   }
   return na === 0 || nb === 0 ? 0 : dot / (Math.sqrt(na) * Math.sqrt(nb))
-}
-
-export interface ChairAnalysis {
-  chair_type: string
-  rarity_score: number
-  structural_score: number
-  emotional_score: number
-  student_prob: number
-  era: string
-  scientific_name: string
-  likely_owner: string
-}
-
-/** Deterministic "analysis" seeded from the image hash */
-export function analyzeFromHash(hash: number): ChairAnalysis {
-  const s = Math.abs(hash)
-  return {
-    chair_type:       CHAIR_TYPES[s % CHAIR_TYPES.length],
-    rarity_score:     20 + (s % 79),
-    structural_score: 30 + ((s >> 4) % 64),
-    emotional_score:  10 + ((s >> 8) % 84),
-    student_prob:     25 + ((s >> 12) % 69),
-    era:              ERAS[s % ERAS.length],
-    scientific_name:  SCI_NAMES[s % SCI_NAMES.length],
-    likely_owner:     LIKELY_OWNERS[(s >> 3) % LIKELY_OWNERS.length],
-  }
 }
