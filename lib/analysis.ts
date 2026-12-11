@@ -1,8 +1,10 @@
+import sharp from 'sharp'
+import { clipEmbedding, CLIP_DIMS } from './clip'
 import {
   CHAIR_TYPES, LIKELY_OWNERS, ERAS, SCI_NAMES,
 } from './types'
 
-/** Simple hash from a byte array (first 2000 bytes) */
+/** FNV-1a hash of a byte array (first 2000 bytes) */
 export function hashBytes(bytes: Uint8Array): number {
   let h = 2166136261
   const limit = Math.min(bytes.length, 2000)
@@ -13,38 +15,63 @@ export function hashBytes(bytes: Uint8Array): number {
   return h
 }
 
-/** Generate a 128-dim color histogram embedding from raw image bytes.
- *  32 bins each for R, G, B channels + 32 luminance bins.
- *  This is the MVP similarity approach — upgrade to CLIP later.
- */
-export function colorHistogram(bytes: Uint8Array): number[] {
-  const BINS = 32
-  const r = new Float32Array(BINS)
-  const g = new Float32Array(BINS)
-  const b = new Float32Array(BINS)
-  const l = new Float32Array(BINS)
-  let count = 0
+export class InvalidImageError extends Error {}
 
-  // Sample every 4th pixel group
-  for (let i = 0; i + 2 < bytes.length; i += 4) {
-    const rv = bytes[i]
-    const gv = bytes[i + 1]
-    const bv = bytes[i + 2]
-    r[Math.floor(rv * BINS / 256)]++
-    g[Math.floor(gv * BINS / 256)]++
-    b[Math.floor(bv * BINS / 256)]++
-    const lv = Math.round(0.299 * rv + 0.587 * gv + 0.114 * bv)
-    l[Math.floor(lv * BINS / 256)]++
-    count++
+const ALLOWED_FORMATS = new Set(['jpeg', 'png', 'webp', 'gif', 'avif', 'tiff'])
+
+export interface ProcessedImage {
+  /** Re-encoded JPEG, max 1024px, with all metadata (EXIF, GPS) removed */
+  jpeg: Buffer
+  /** CLIP image embedding (512 numbers, length 1) */
+  embedding: number[]
+  hash: number
+}
+
+/** Decode, validate and normalise an uploaded image.
+ *  Throws InvalidImageError if the bytes are not a supported image. */
+export async function processImage(input: Buffer): Promise<ProcessedImage> {
+  let format: string | undefined
+  try {
+    format = (await sharp(input).metadata()).format
+  } catch {
+    throw new InvalidImageError('That file is not a readable image.')
+  }
+  if (!format || !ALLOWED_FORMATS.has(format)) {
+    throw new InvalidImageError('Unsupported image format. Use JPG, PNG or WEBP.')
   }
 
-  if (count === 0) return new Array(128).fill(0)
+  // rotate() applies the EXIF orientation before metadata is dropped
+  const base = sharp(input, { limitInputPixels: 50_000_000 }).rotate()
 
-  const out: number[] = []
-  for (const arr of [r, g, b, l]) {
-    for (let i = 0; i < BINS; i++) out.push(arr[i] / count)
+  const [jpeg, small] = await Promise.all([
+    base.clone()
+      .resize(1024, 1024, { fit: 'inside', withoutEnlargement: true })
+      .jpeg({ quality: 82 })
+      .toBuffer(),
+    // Shortest side 224px: the size CLIP looks at. Transparent areas become
+    // white so PNG cut-outs look like product photos.
+    base.clone()
+      .resize(224, 224, { fit: 'outside' })
+      .flatten({ background: '#ffffff' })
+      .toColourspace('srgb')
+      .raw()
+      .toBuffer({ resolveWithObject: true }),
+  ])
+
+  const rgb = new Uint8Array(small.data)
+  const embedding = await clipEmbedding(rgb, small.info.width, small.info.height)
+  return { jpeg, embedding, hash: hashBytes(rgb) }
+}
+
+/** Parse a stored embedding; returns null if missing or malformed */
+export function parseEmbedding(raw: unknown): number[] | null {
+  let v: unknown = raw
+  if (typeof raw === 'string') {
+    try { v = JSON.parse(raw) } catch { return null }
   }
-  return out
+  if (!Array.isArray(v) || v.length !== CLIP_DIMS) return null
+  if (!v.every(x => typeof x === 'number' && Number.isFinite(x))) return null
+  return v as number[]
 }
 
 export function cosine(a: number[], b: number[]): number {

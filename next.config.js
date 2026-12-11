@@ -13,9 +13,16 @@ const nextConfig = {
       },
     ],
   },
-  // Required for Next.js API routes to handle large payloads (base64 images)
   experimental: {
-    serverComponentsExternalPackages: [],
+    // onnxruntime-node (used by the CLIP model) ships a 343 MB CUDA library.
+    // Vercel functions have no GPU, and the file alone would push the upload
+    // function past the 250 MB size limit.
+    outputFileTracingExcludes: {
+      '*': [
+        'node_modules/onnxruntime-node/bin/**/libonnxruntime_providers_cuda.so',
+        'node_modules/onnxruntime-node/bin/**/libonnxruntime_providers_tensorrt.so',
+      ],
+    },
   },
 }
 

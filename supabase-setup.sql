@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS chairs (
   era              TEXT NOT NULL DEFAULT 'Unknown',
   scientific_name  TEXT NOT NULL DEFAULT 'Sedia incognita',
   likely_owner     TEXT NOT NULL DEFAULT 'Unknown',
-  embedding        TEXT,          -- JSON-encoded float array (128-dim)
+  embedding        TEXT,          -- JSON-encoded CLIP embedding (512 floats)
   uploaded_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -29,8 +29,14 @@ CREATE INDEX IF NOT EXISTS chairs_rarity_idx      ON chairs (rarity_score);
 -- 3. RLS
 ALTER TABLE chairs ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY "anyone can read"   ON chairs FOR SELECT USING (true);
-CREATE POLICY "service can write" ON chairs FOR INSERT WITH CHECK (true);
+DROP POLICY IF EXISTS "anyone can read" ON chairs;
+CREATE POLICY "anyone can read" ON chairs FOR SELECT USING (true);
+
+-- No INSERT/UPDATE/DELETE policies on purpose. Only the API server writes,
+-- using the service role key, which bypasses RLS. An INSERT policy here
+-- would let anyone with the public anon key write rows directly.
+-- (Older versions of this file created one; this removes it.)
+DROP POLICY IF EXISTS "service can write" ON chairs;
 
 -- 4. Seed data (so gallery isn't empty on launch)
 INSERT INTO chairs (image_url, country, country_flag, chair_type, rarity_score, structural_score, emotional_score, student_prob, era, scientific_name, likely_owner)
@@ -49,10 +55,10 @@ ON CONFLICT DO NOTHING;
 -- STORAGE: Do this in Supabase Dashboard > Storage
 -- ================================================================
 -- 1. Create bucket named: chairs
--- 2. Set bucket to: PUBLIC
--- 3. Under Policies > Storage, add:
---    INSERT policy: allow role anon
---    SELECT policy: allow role anon (public read)
+-- 2. Set bucket to: PUBLIC (this alone makes images readable by URL)
+-- 3. Do NOT add an INSERT policy for anon. Uploads go through the API
+--    server with the service role key. An anon INSERT policy would let
+--    anyone upload any file to your bucket.
 -- ================================================================
 
 -- ================================================================
@@ -62,13 +68,13 @@ ON CONFLICT DO NOTHING;
 --
 -- CREATE EXTENSION IF NOT EXISTS vector;
 --
--- ALTER TABLE chairs ADD COLUMN IF NOT EXISTS embedding_vec vector(128);
+-- ALTER TABLE chairs ADD COLUMN IF NOT EXISTS embedding_vec vector(512);
 --
 -- CREATE INDEX ON chairs USING ivfflat (embedding_vec vector_cosine_ops)
 --   WITH (lists = 10);
 --
 -- CREATE OR REPLACE FUNCTION match_chairs(
---   query_embedding vector(128),
+--   query_embedding vector(512),
 --   exclude_id UUID,
 --   match_count INT DEFAULT 5
 -- )

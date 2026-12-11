@@ -17,6 +17,7 @@ export default function UploadZone({ onFile }: Props) {
 
   function handleChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
+    e.target.value = ''   // allow picking the same file again after an error
     if (file) onFile(file)
   }
 
@@ -55,7 +56,7 @@ export default function UploadZone({ onFile }: Props) {
         <p className="font-mono text-xs text-muted opacity-50">or click to browse</p>
       </div>
 
-      <p className="font-mono text-xs text-muted opacity-30">JPG · PNG · WEBP · max 10 MB</p>
+      <p className="font-mono text-xs text-muted opacity-30">JPG · PNG · WEBP</p>
     </div>
   )
 }

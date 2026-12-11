@@ -1,41 +1,55 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { v4 as uuidv4 } from 'uuid'
-import { supabaseAdmin } from '../../lib/supabase'
-import { colorHistogram, cosine, analyzeFromHash, hashBytes } from '../../lib/analysis'
-import { COUNTRIES, pickConnectionMsg, compatNarrative, ChairRecord } from '../../lib/types'
+import { supabaseAdmin, BackendNotConfiguredError } from '../../lib/supabase'
+import {
+  cosine, analyzeFromHash, processImage, parseEmbedding, InvalidImageError,
+} from '../../lib/analysis'
+import { matchScore } from '../../lib/clip'
+import { COUNTRIES, pickConnectionMsg, compatNarrative, MatchedChair } from '../../lib/types'
 
-// We receive JSON with a base64-encoded image — no formidable needed.
+// The browser shrinks photos before sending them (see pages/index.tsx), so a
+// real upload is well under 1 MB. Vercel rejects request bodies over 4.5 MB.
 export const config = {
   api: {
     bodyParser: {
-      sizeLimit: '10mb',
+      sizeLimit: '4mb',
     },
   },
 }
+
+const MAX_IMAGE_BYTES = 3 * 1024 * 1024
+
+// Columns returned to the browser. The embedding is not sent back.
+const PUBLIC_COLUMNS =
+  'id,image_url,country,country_flag,chair_type,rarity_score,structural_score,' +
+  'emotional_score,student_prob,era,scientific_name,likely_owner,uploaded_at'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).end()
 
   try {
-    const { imageBase64, mimeType, country: countryName } = req.body as {
-      imageBase64: string
-      mimeType: string
-      country?: string
+    const { imageBase64, country: countryName } = (req.body ?? {}) as {
+      imageBase64?: unknown
+      country?: unknown
     }
 
-    if (!imageBase64) return res.status(400).json({ error: 'No image provided' })
+    if (typeof imageBase64 !== 'string' || imageBase64.length === 0) {
+      return res.status(400).json({ error: 'No image provided.' })
+    }
 
     // --- Decode base64 to bytes -----------------------------------------
     const base64Data = imageBase64.includes(',')
-      ? imageBase64.split(',')[1]
+      ? imageBase64.slice(imageBase64.indexOf(',') + 1)
       : imageBase64
     const imgBuffer = Buffer.from(base64Data, 'base64')
-    const imgBytes  = new Uint8Array(imgBuffer)
+    if (imgBuffer.length === 0) return res.status(400).json({ error: 'No image provided.' })
+    if (imgBuffer.length > MAX_IMAGE_BYTES) {
+      return res.status(413).json({ error: 'Image is too large.' })
+    }
 
-    // --- Generate embedding + analysis ----------------------------------
-    const embedding = colorHistogram(imgBytes)
-    const hash      = hashBytes(imgBytes)
-    const analysis  = analyzeFromHash(hash)
+    // --- Validate, strip metadata, embed --------------------------------
+    const { jpeg, embedding, hash } = await processImage(imgBuffer)
+    const analysis = analyzeFromHash(hash)
 
     // --- Resolve country ------------------------------------------------
     const countryObj =
@@ -44,13 +58,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     // --- Upload image to Supabase Storage --------------------------------
     const sb       = supabaseAdmin()
-    const ext      = mimeType?.includes('png') ? 'png' : 'jpg'
-    const fileName = `${uuidv4()}.${ext}`
+    const fileName = `${uuidv4()}.jpg`
 
     const { error: storageErr } = await sb.storage
       .from('chairs')
-      .upload(fileName, imgBuffer, {
-        contentType: mimeType ?? 'image/jpeg',
+      .upload(fileName, jpeg, {
+        contentType: 'image/jpeg',
         cacheControl: '31536000',
         upsert: false,
       })
@@ -75,46 +88,60 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         era:              analysis.era,
         scientific_name:  analysis.scientific_name,
         likely_owner:     analysis.likely_owner,
-        uploaded_at:      new Date().toISOString(),
       })
-      .select()
+      .select(PUBLIC_COLUMNS)
       .single()
 
-    if (dbErr) throw new Error(`DB insert: ${dbErr.message}`)
+    if (dbErr || !inserted) throw new Error(`DB insert: ${dbErr?.message ?? 'no row returned'}`)
+    const chair = inserted as unknown as Omit<MatchedChair, 'similarity'>
 
-    // --- Find similar chairs (JS cosine fallback) ----------------------
-    const { data: allChairs } = await sb
+    // --- Find similar chairs (CLIP embeddings, cosine in JS) -------------
+    // Only chairs with a valid CLIP embedding can be compared. Seed rows and
+    // rows from the old colour-histogram version are skipped until
+    // `npm run backfill` re-embeds them.
+    const { data: candidates, error: candErr } = await sb
       .from('chairs')
-      .select('*')
-      .neq('id', inserted.id)
+      .select(`${PUBLIC_COLUMNS},embedding`)
+      .neq('id', chair.id)
+      .not('embedding', 'is', null)
       .order('uploaded_at', { ascending: false })
-      .limit(200)
+      .limit(500)
 
-    const matches = (allChairs ?? [])
-      .map((c: any) => {
-        let emb: number[] = []
-        try { emb = typeof c.embedding === 'string' ? JSON.parse(c.embedding) : c.embedding } catch { return null }
-        return { ...c, similarity: cosine(embedding, emb) }
-      })
-      .filter(Boolean)
-      .sort((a: any, b: any) => b.similarity - a.similarity)
-      .slice(0, 5)
+    if (candErr) throw new Error(`DB select: ${candErr.message}`)
 
-    const topSim = matches[0]?.similarity ?? 0
-    const compatibility = Math.max(45, Math.round(topSim * 100))
-    const topCountry = matches[0]?.country ?? 'somewhere'
+    const matches: MatchedChair[] = []
+    for (const row of (candidates ?? []) as unknown as Record<string, unknown>[]) {
+      const emb = parseEmbedding(row.embedding)
+      if (!emb) continue
+      const { embedding: _omit, ...rest } = row
+      matches.push({ ...(rest as unknown as Omit<MatchedChair, 'similarity'>), similarity: cosine(embedding, emb) })
+    }
+    matches.sort((a, b) => b.similarity - a.similarity)
+    // similarity goes out as a 0..1 match score, not the raw cosine
+    const top5 = matches.slice(0, 5).map(m => ({ ...m, similarity: matchScore(m.similarity) }))
+
+    const compatibility = top5.length > 0 ? Math.round(top5[0].similarity * 100) : 0
 
     return res.status(200).json({
-      chair:          inserted,
-      matches,
+      chair,
+      matches:        top5,
       compatibility,
-      narrative:      compatNarrative(compatibility),
-      connection_msg: matches.length > 0
-        ? pickConnectionMsg(topCountry)
+      narrative:      top5.length > 0
+        ? compatNarrative(compatibility)
+        : 'No other chairs have been analysed yet. Yours stands alone.',
+      connection_msg: top5.length > 0
+        ? pickConnectionMsg(top5[0].country)
         : 'Your chair is the first of its kind. A pioneer.',
     })
-  } catch (err: any) {
+  } catch (err: unknown) {
+    if (err instanceof InvalidImageError) {
+      return res.status(400).json({ error: err.message })
+    }
+    if (err instanceof BackendNotConfiguredError) {
+      console.error('[upload]', err.message)
+      return res.status(503).json({ error: 'The chair network is offline (backend not configured).' })
+    }
     console.error('[upload]', err)
-    return res.status(500).json({ error: err.message ?? 'Server error' })
+    return res.status(500).json({ error: 'Something went wrong analysing your chair. Please try again.' })
   }
 }

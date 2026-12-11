@@ -20,7 +20,7 @@ export default function MatchScreen({ chair, matches, compatibility, narrative, 
         {/* Header */}
         <div className="text-center mb-8">
           <p className="font-mono text-xs tracking-[.3em] text-muted mb-3 uppercase">Analysis Complete</p>
-          <h1 className="font-serif text-4xl font-black mb-2">Match Found.</h1>
+          <h1 className="font-serif text-4xl font-black mb-2">{top ? 'Match Found.' : 'Chair Registered.'}</h1>
           <p className="font-mono text-xs text-muted">The chair network has spoken.</p>
         </div>
 
@@ -44,7 +44,7 @@ export default function MatchScreen({ chair, matches, compatibility, narrative, 
           <div className="animate-fade-in">
             {/* Compatibility ring */}
             <div className="flex flex-col items-center mb-8">
-              <svg width="120" height="120" viewBox="0 0 120 120">
+              {top && <svg width="120" height="120" viewBox="0 0 120 120">
                 <circle cx="60" cy="60" r="48" fill="none" stroke="rgba(26,26,26,0.08)" strokeWidth="5"/>
                 <circle
                   cx="60" cy="60" r="48" fill="none"
@@ -55,7 +55,7 @@ export default function MatchScreen({ chair, matches, compatibility, narrative, 
                 />
                 <text x="60" y="56" textAnchor="middle" fontFamily="Playfair Display,serif" fontSize="24" fontWeight="900" fill="#1A1A1A">{compatibility}%</text>
                 <text x="60" y="70" textAnchor="middle" fontFamily="IBM Plex Mono,monospace" fontSize="8" fill="#6B6B6B">COMPATIBILITY</text>
-              </svg>
+              </svg>}
               <p className="font-mono text-xs text-muted italic text-center max-w-xs mt-2">
                 &ldquo;{narrative}&rdquo;
               </p>
