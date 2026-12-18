@@ -4,7 +4,8 @@ import { supabaseAdmin, BackendNotConfiguredError } from '../../lib/supabase'
 import {
   cosine, processImage, parseEmbedding, InvalidImageError,
 } from '../../lib/analysis'
-import { matchScore } from '../../lib/clip'
+import { chairSimilarity, matchFeatures, matchScore } from '../../lib/matchSpace'
+import { DINO_DIMS } from '../../lib/dino'
 import { buildReport } from '../../lib/report'
 import { COUNTRIES, pickConnectionMsg, compatNarrative, MatchedChair } from '../../lib/types'
 
@@ -19,11 +20,13 @@ export const config = {
 }
 
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024
+// Raw CLIP similarity above this means the very same photo (re-encoded at most)
+const SAME_PHOTO = 0.995
 
 // Columns returned to the browser. The embedding is not sent back.
 const PUBLIC_COLUMNS =
   'id,image_url,country,country_flag,chair_type,rarity_score,structural_score,' +
-  'emotional_score,student_prob,era,scientific_name,likely_owner,uploaded_at'
+  'emotional_score,student_prob,era,scientific_name,likely_owner,uploaded_at,credit,credit_url'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).end()
@@ -49,7 +52,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     // --- Validate, strip metadata, embed --------------------------------
-    const { jpeg, embedding, hash } = await processImage(imgBuffer)
+    const { jpeg, embedding, dino, hash } = await processImage(imgBuffer)
 
     // --- Resolve country ------------------------------------------------
     const countryObj =
@@ -58,28 +61,44 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const sb = supabaseAdmin()
 
-    // --- Find similar chairs (CLIP embeddings, cosine in JS) -------------
-    // Only chairs with a valid CLIP embedding can be compared. Seed rows and
-    // rows from the old colour-histogram version are skipped until
-    // `npm run backfill` re-embeds them.
-    const { data: candidates, error: candErr } = await sb
-      .from('chairs')
-      .select(`${PUBLIC_COLUMNS},embedding`)
-      .not('embedding', 'is', null)
-      .order('uploaded_at', { ascending: false })
-      .limit(500)
+    // --- Find similar chairs (CLIP + DINOv2 embeddings, compared in JS) ---
+    // Only chairs with both embeddings can be compared. Rows from older
+    // versions are skipped until `npm run backfill` re-embeds them.
+    // Starter chairs (is_seed) are always compared, so they don't drop out
+    // of the newest-500 window as real uploads pile up.
+    const [recent, seeds] = await Promise.all([
+      sb.from('chairs')
+        .select(`${PUBLIC_COLUMNS},embedding,dino_embedding`)
+        .eq('is_seed', false)
+        .not('dino_embedding', 'is', null)
+        .order('uploaded_at', { ascending: false })
+        .limit(500),
+      sb.from('chairs')
+        .select(`${PUBLIC_COLUMNS},embedding,dino_embedding`)
+        .eq('is_seed', true)
+        .not('dino_embedding', 'is', null)
+        .limit(1000),
+    ])
+    if (recent.error) throw new Error(`DB select: ${recent.error.message}`)
+    if (seeds.error) throw new Error(`DB select seeds: ${seeds.error.message}`)
+    const candidates = [...(recent.data ?? []), ...(seeds.data ?? [])]
 
-    if (candErr) throw new Error(`DB select: ${candErr.message}`)
-
+    const query = matchFeatures(embedding, dino)
     const matches: MatchedChair[] = []
-    for (const row of (candidates ?? []) as unknown as Record<string, unknown>[]) {
+    for (const row of candidates as unknown as Record<string, unknown>[]) {
       const emb = parseEmbedding(row.embedding)
-      if (!emb) continue
-      const { embedding: _omit, ...rest } = row
-      matches.push({ ...(rest as unknown as Omit<MatchedChair, 'similarity'>), similarity: cosine(embedding, emb) })
+      const dinoEmb = parseEmbedding(row.dino_embedding, DINO_DIMS)
+      if (!emb || !dinoEmb) continue
+      // The same photo uploaded again is not a match, it's the same chair
+      if (cosine(embedding, emb) > SAME_PHOTO) continue
+      const { embedding: _e, dino_embedding: _d, ...rest } = row
+      matches.push({
+        ...(rest as unknown as Omit<MatchedChair, 'similarity'>),
+        similarity: chairSimilarity(query, matchFeatures(emb, dinoEmb)),
+      })
     }
     matches.sort((a, b) => b.similarity - a.similarity)
-    // similarity goes out as a 0..1 match score, not the raw cosine
+    // similarity goes out as a 0..1 match score, not the raw value
     const top5 = matches.slice(0, 5).map(m => ({ ...m, similarity: matchScore(m.similarity) }))
 
     // --- Chair report, read from the photo by CLIP ----------------------
@@ -106,6 +125,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .insert({
         image_url:        publicUrl,
         embedding:        JSON.stringify(embedding),
+        dino_embedding:   JSON.stringify(dino),
         country:          countryObj.name,
         country_flag:     countryObj.flag,
         chair_type:       analysis.chair_type,

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import Link from 'next/link'
 
 interface GalleryChair {
   id: string
@@ -6,26 +7,22 @@ interface GalleryChair {
   country: string
   country_flag: string
   chair_type: string
+  credit?: string | null
 }
 
-const DEMO: GalleryChair[] = [
-  { id:'d1', image_url:'https://picsum.photos/seed/ch1/200/200', country:'Poland',      country_flag:'🇵🇱', chair_type:'Standard Academic Plastic' },
-  { id:'d2', image_url:'https://picsum.photos/seed/ch2/200/200', country:'India',       country_flag:'🇮🇳', chair_type:'Stackable Event Chair' },
-  { id:'d3', image_url:'https://picsum.photos/seed/ch3/200/200', country:'Brazil',      country_flag:'🇧🇷', chair_type:'Bureaucratic Office Swivel' },
-  { id:'d4', image_url:'https://picsum.photos/seed/ch4/200/200', country:'Nigeria',     country_flag:'🇳🇬', chair_type:'Folding Chair (Resilient)' },
-  { id:'d5', image_url:'https://picsum.photos/seed/ch5/200/200', country:'Germany',     country_flag:'🇩🇪', chair_type:'Mesh Back Professional' },
-  { id:'d6', image_url:'https://picsum.photos/seed/ch6/200/200', country:'Philippines', country_flag:'🇵🇭', chair_type:'Vintage Wooden Institution' },
-  { id:'d7', image_url:'https://picsum.photos/seed/ch7/200/200', country:'Mexico',      country_flag:'🇲🇽', chair_type:'Dining Chair (Aspirational)' },
-  { id:'d8', image_url:'https://picsum.photos/seed/ch8/200/200', country:'Vietnam',     country_flag:'🇻🇳', chair_type:'Standard Academic Plastic' },
-]
 
 export default function Gallery() {
-  const [chairs, setChairs] = useState<GalleryChair[]>(DEMO)
+  const [chairs, setChairs] = useState<GalleryChair[]>([])
+  const [total, setTotal] = useState<number | null>(null)
 
   useEffect(() => {
     fetch('/api/chairs?limit=20')
       .then(r => r.json())
       .then(d => { if (d.chairs?.length > 0) setChairs(d.chairs) })
+      .catch(() => {})
+    fetch('/api/stats')
+      .then(r => r.json())
+      .then(d => { if (typeof d.total === 'number') setTotal(d.total) })
       .catch(() => {})
   }, [])
 
@@ -42,7 +39,7 @@ export default function Gallery() {
             {doubled.map((c, i) => (
               <div key={`${c.id}-${i}`} className="flex-shrink-0 w-24 mx-1.5">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={c.image_url} alt={c.country}
+                <img src={c.image_url} alt={c.chair_type} title={c.credit ?? undefined}
                   className="w-24 h-24 object-cover rounded-lg border border-charcoal/8 bg-parchment" />
                 <p className="font-mono text-xs text-muted text-center mt-1.5 truncate">
                   {c.country_flag} {c.country}
@@ -51,6 +48,11 @@ export default function Gallery() {
             ))}
           </div>
         </div>
+        {chairs.some(c => c.credit) && (
+          <p className="font-mono text-[10px] text-muted text-center opacity-50 -mt-5 mb-8">
+            Some starter photos from Wikimedia Commons. <Link href="/credits" className="underline">Photo credits</Link>
+          </p>
+        )}
 
         {/* Chair hall-of-fame */}
         <div className="space-y-2">
@@ -67,8 +69,12 @@ export default function Gallery() {
           ))}
         </div>
 
-        <p className="font-mono text-3xl font-bold text-center mt-10 mb-1">{chairs.length}+</p>
-        <p className="font-mono text-xs text-muted text-center opacity-50">chairs registered. More are uploaded every day. The chairs are speaking.</p>
+        {total !== null && total > 0 && (
+          <>
+            <p className="font-mono text-3xl font-bold text-center mt-10 mb-1">{total}</p>
+            <p className="font-mono text-xs text-muted text-center opacity-50">chairs registered. The chairs are speaking.</p>
+          </>
+        )}
       </div>
     </section>
   )

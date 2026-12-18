@@ -1,5 +1,6 @@
 import sharp from 'sharp'
 import { clipEmbedding, CLIP_DIMS } from './clip'
+import { dinoEmbedding } from './dino'
 
 /** FNV-1a hash of a byte array (first 2000 bytes) */
 export function hashBytes(bytes: Uint8Array): number {
@@ -21,6 +22,8 @@ export interface ProcessedImage {
   jpeg: Buffer
   /** CLIP image embedding (512 numbers, length 1) */
   embedding: number[]
+  /** DINOv2 image embedding (384 numbers, length 1), used with CLIP for matching */
+  dino: number[]
   hash: number
 }
 
@@ -45,7 +48,7 @@ export async function processImage(input: Buffer): Promise<ProcessedImage> {
       .resize(1024, 1024, { fit: 'inside', withoutEnlargement: true })
       .jpeg({ quality: 82 })
       .toBuffer(),
-    // Shortest side 224px: the size CLIP looks at. Transparent areas become
+    // Shortest side 224px: the size CLIP and DINOv2 look at. Transparent areas become
     // white so PNG cut-outs look like product photos.
     base.clone()
       .resize(224, 224, { fit: 'outside' })
@@ -56,17 +59,19 @@ export async function processImage(input: Buffer): Promise<ProcessedImage> {
   ])
 
   const rgb = new Uint8Array(small.data)
-  const embedding = await clipEmbedding(rgb, small.info.width, small.info.height)
-  return { jpeg, embedding, hash: hashBytes(rgb) }
+  const { width, height } = small.info
+  const embedding = await clipEmbedding(rgb, width, height)
+  const dino = await dinoEmbedding(rgb, width, height)
+  return { jpeg, embedding, dino, hash: hashBytes(rgb) }
 }
 
 /** Parse a stored embedding; returns null if missing or malformed */
-export function parseEmbedding(raw: unknown): number[] | null {
+export function parseEmbedding(raw: unknown, dims: number = CLIP_DIMS): number[] | null {
   let v: unknown = raw
   if (typeof raw === 'string') {
     try { v = JSON.parse(raw) } catch { return null }
   }
-  if (!Array.isArray(v) || v.length !== CLIP_DIMS) return null
+  if (!Array.isArray(v) || v.length !== dims) return null
   if (!v.every(x => typeof x === 'number' && Number.isFinite(x))) return null
   return v as number[]
 }

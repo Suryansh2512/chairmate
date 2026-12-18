@@ -1,5 +1,6 @@
 import { useState, useRef } from 'react'
 import Head from 'next/head'
+import Link from 'next/link'
 import UploadZone from '../components/UploadZone'
 import LoadingScreen from '../components/LoadingScreen'
 import MatchScreen from '../components/MatchScreen'
@@ -264,6 +265,7 @@ export default function Home() {
           <p className="font-mono text-xs text-muted opacity-25 mt-3 max-w-xs mx-auto leading-relaxed">
             Not responsible for emotional attachment to furniture or unexpected international friendships.
           </p>
+          <Link href="/credits" className="inline-block font-mono text-xs text-muted opacity-40 underline mt-3">Photo credits</Link>
         </footer>
       </main>
     </>

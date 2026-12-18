@@ -8,7 +8,9 @@
     "start": "next start",
     "lint": "next lint",
     "backfill": "tsx --env-file=.env.local scripts/backfill-embeddings.ts",
-    "text-embeddings": "tsx scripts/build-text-embeddings.ts"
+    "text-embeddings": "tsx scripts/build-text-embeddings.ts",
+    "match-space": "tsx scripts/build-match-space.ts",
+    "seed": "tsx --env-file=.env.local scripts/seed-starter-chairs.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "^3.8.1",

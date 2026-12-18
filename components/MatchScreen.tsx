@@ -20,7 +20,7 @@ export default function MatchScreen({ chair, matches, compatibility, narrative, 
         {/* Header */}
         <div className="text-center mb-8">
           <p className="font-mono text-xs tracking-[.3em] text-muted mb-3 uppercase">Analysis Complete</p>
-          <h1 className="font-serif text-4xl font-black mb-2">{top ? 'Match Found.' : 'Chair Registered.'}</h1>
+          <h1 className="font-serif text-4xl font-black mb-2">{!top ? 'Chair Registered.' : compatibility >= 45 ? 'Match Found.' : 'Nearest Chair Found.'}</h1>
           <p className="font-mono text-xs text-muted">The chair network has spoken.</p>
         </div>
 
@@ -77,6 +77,7 @@ export default function MatchScreen({ chair, matches, compatibility, narrative, 
                     <img src={top.image_url} alt="Match"
                       className="aspect-square w-full object-cover rounded-lg border border-charcoal/10 bg-parchment" />
                     <p className="font-mono text-xs text-muted text-center mt-1.5">{top.country_flag} {top.country}</p>
+                    <PhotoCredit chair={top} className="text-center" />
                   </div>
                 </div>
 
@@ -162,6 +163,7 @@ export default function MatchScreen({ chair, matches, compatibility, narrative, 
                 <div className="flex-1 min-w-0">
                   <p className="font-mono text-xs text-charcoal mb-0.5">{m.country_flag} {m.country}</p>
                   <p className="font-mono text-xs text-muted truncate">{m.chair_type}</p>
+                  <PhotoCredit chair={m} />
                 </div>
                 <div className="text-right">
                   <p className="font-mono text-sm font-medium">{Math.round(m.similarity * 100)}%</p>
@@ -180,5 +182,18 @@ export default function MatchScreen({ chair, matches, compatibility, narrative, 
         </p>
       </div>
     </div>
+  )
+}
+
+/** Credit line for starter chairs from Wikimedia Commons (their licenses require it) */
+function PhotoCredit({ chair, className = '' }: { chair: { credit?: string | null; credit_url?: string | null }; className?: string }) {
+  if (!chair.credit) return null
+  return chair.credit_url ? (
+    <a href={chair.credit_url} target="_blank" rel="noopener noreferrer"
+      className={`block font-mono text-[10px] text-muted opacity-60 truncate underline decoration-dotted ${className}`}>
+      {chair.credit}
+    </a>
+  ) : (
+    <p className={`font-mono text-[10px] text-muted opacity-60 truncate ${className}`}>{chair.credit}</p>
   )
 }

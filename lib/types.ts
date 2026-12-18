@@ -12,6 +12,10 @@ export interface ChairRecord {
   era: string
   scientific_name: string
   uploaded_at: string
+  /** Photographer credit for starter chairs imported from Wikimedia Commons */
+  credit?: string | null
+  /** Link to the photo's Wikimedia Commons page (author, license) */
+  credit_url?: string | null
 }
 
 export interface UploadResponse {
