@@ -64,7 +64,7 @@ export default function MatchScreen({ chair, matches, compatibility, narrative, 
             {/* Chair pair */}
             {top ? (
               <>
-                <div className="grid grid-cols-[1fr_auto_1fr] gap-3 items-center mb-4">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-3 items-center mb-4">
                   <div>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={chair.image_url} alt="Your chair"
