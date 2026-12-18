@@ -108,21 +108,21 @@ The more variety in countries and chair types, the better the first impression.
 ## PART 3: HOW THE MATCHING WORKS + HOW TO IMPROVE IT
 
 ### Current approach: CLIP + DINOv2
-Each upload gets two image embeddings, computed on the server: CLIP
-(`Xenova/clip-vit-base-patch32`, 512 numbers) and DINOv2 (`onnx-community/dinov2-small`,
-384 numbers). Matching corrects the CLIP vectors for photo style and blends the two
+Each upload has its background removed (IS-Net, `lib/background.ts`), then gets two image
+embeddings, computed on the server: CLIP (`Xenova/clip-vit-base-patch32`, 512 numbers)
+and DINOv2 (`onnx-community/dinov2-small`, 384 numbers). Matching corrects the CLIP vectors for photo style and blends the two
 (`lib/matchSpace.ts`), across the newest 500 uploads plus all starter chairs. See the
 README, "How matching works", for why and for measured accuracy.
 
 What this means for deploying:
-- **No extra keys or services.** The models (~89 MB + ~24 MB) download from Hugging Face
-  on the first request of a cold function and are cached in `/tmp`. That request takes
-  ~5–6 s; later ones ~0.2 s.
+- **No extra keys or services.** The models (~89 + ~24 + ~44 MB) download from Hugging
+  Face on the first request of a cold function and are cached in `/tmp`. That request
+  takes ~8–10 s; later ones ~1.5 s on one CPU core.
 - **Function size:** `next.config.js` leaves out onnxruntime's 343 MB GPU library, which
   keeps the upload function around 120 MB, under Vercel's 250 MB limit.
-- **Memory:** ~500 MB while running. The default function memory is enough.
+- **Memory:** about 1 GB while running (measured 945 MB). The default 2 GB is enough.
 - **After deploying over an older version,** run `npm run backfill` locally (with
-  `.env.local` filled in) so chairs uploaded before DINOv2 was added can be matched again.
+  `.env.local` filled in) so chairs uploaded by the older version can be matched again.
 
 ### Upgrade 1: bundle the model
 If you'd rather not depend on Hugging Face at runtime, download the model files into the

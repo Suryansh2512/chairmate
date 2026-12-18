@@ -1,10 +1,10 @@
 /**
  * Re-embed existing chairs.
  *
- * Matching needs two embeddings per chair: CLIP (`embedding`) and DINOv2
- * (`dino_embedding`). Rows saved by older versions lack one or both and are
+ * Matching only compares chairs whose embeddings were made the same way
+ * (`embed_version`, see lib/analysis.ts). Rows saved by older versions are
  * skipped by matching. This downloads each of those images again and stores
- * both embeddings.
+ * fresh CLIP and DINOv2 embeddings.
  *
  * Only images in your own Supabase `chairs` bucket are processed, unless you
  * pass --all (for rows whose image lives elsewhere).
@@ -13,8 +13,7 @@
  *   npm run backfill -- --all
  */
 import { supabaseAdmin } from '../lib/supabase'
-import { processImage, parseEmbedding } from '../lib/analysis'
-import { DINO_DIMS } from '../lib/dino'
+import { processImage, EMBED_VERSION } from '../lib/analysis'
 
 const includeAll = process.argv.includes('--all')
 const PAGE = 200
@@ -26,15 +25,15 @@ async function main() {
   for (;;) {
     const { data, error } = await sb
       .from('chairs')
-      .select('id,image_url,embedding,dino_embedding')
+      .select('id,image_url,embed_version')
       .order('uploaded_at', { ascending: true })
       .range(from, from + PAGE - 1)
     if (error) throw new Error(error.message)
     if (!data || data.length === 0) break
     from += data.length
 
-    for (const row of data as { id: string; image_url: string; embedding: unknown; dino_embedding: unknown }[]) {
-      if (parseEmbedding(row.embedding) && parseEmbedding(row.dino_embedding, DINO_DIMS)) continue // up to date
+    for (const row of data as { id: string; image_url: string; embed_version: number | null }[]) {
+      if (row.embed_version === EMBED_VERSION) continue // up to date
       const ours = row.image_url.includes('/storage/v1/object/public/chairs/')
       if (!ours && !includeAll) { skipped++; continue }
 
@@ -44,7 +43,7 @@ async function main() {
         const { embedding, dino } = await processImage(Buffer.from(await res.arrayBuffer()))
         const { error: upErr } = await sb
           .from('chairs')
-          .update({ embedding: JSON.stringify(embedding), dino_embedding: JSON.stringify(dino) })
+          .update({ embedding: JSON.stringify(embedding), dino_embedding: JSON.stringify(dino), embed_version: EMBED_VERSION })
           .eq('id', row.id)
         if (upErr) throw new Error(upErr.message)
         done++

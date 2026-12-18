@@ -1,6 +1,7 @@
 import sharp from 'sharp'
 import { clipEmbedding, CLIP_DIMS } from './clip'
 import { dinoEmbedding } from './dino'
+import { isolateChair } from './background'
 
 /** FNV-1a hash of a byte array (first 2000 bytes) */
 export function hashBytes(bytes: Uint8Array): number {
@@ -15,12 +16,18 @@ export function hashBytes(bytes: Uint8Array): number {
 
 export class InvalidImageError extends Error {}
 
+/** Bump when the steps that produce embeddings change, so old and new
+ *  embeddings are never compared. Stored per chair in `embed_version`.
+ *  1: CLIP + DINOv2 of the whole photo. 2: of the chair, background removed. */
+export const EMBED_VERSION = 2
+
 const ALLOWED_FORMATS = new Set(['jpeg', 'png', 'webp', 'gif', 'avif', 'tiff'])
 
 export interface ProcessedImage {
   /** Re-encoded JPEG, max 1024px, with all metadata (EXIF, GPS) removed */
   jpeg: Buffer
-  /** CLIP image embedding (512 numbers, length 1) */
+  /** CLIP image embedding (512 numbers, length 1), of the chair with the
+   *  background removed */
   embedding: number[]
   /** DINOv2 image embedding (384 numbers, length 1), used with CLIP for matching */
   dino: number[]
@@ -43,25 +50,46 @@ export async function processImage(input: Buffer): Promise<ProcessedImage> {
   // rotate() applies the EXIF orientation before metadata is dropped
   const base = sharp(input, { limitInputPixels: 50_000_000 }).rotate()
 
-  const [jpeg, small] = await Promise.all([
+  const [jpeg, decoded] = await Promise.all([
     base.clone()
       .resize(1024, 1024, { fit: 'inside', withoutEnlargement: true })
       .jpeg({ quality: 82 })
       .toBuffer(),
-    // Shortest side 224px: the size CLIP and DINOv2 look at. Transparent areas become
-    // white so PNG cut-outs look like product photos.
+    // Up to 640px for background removal. Transparent areas become white so
+    // PNG cut-outs look like product photos.
     base.clone()
-      .resize(224, 224, { fit: 'outside' })
+      .resize(640, 640, { fit: 'inside', withoutEnlargement: true })
       .flatten({ background: '#ffffff' })
       .toColourspace('srgb')
       .raw()
       .toBuffer({ resolveWithObject: true }),
   ])
 
-  const rgb = new Uint8Array(small.data)
-  const { width, height } = small.info
-  const embedding = await clipEmbedding(rgb, width, height)
-  const dino = await dinoEmbedding(rgb, width, height)
+  // Match on the chair, not on the grass or wall behind it
+  const chair = await isolateChair(decoded.data, decoded.info.width, decoded.info.height)
+
+  // White square around it at 224px, the size CLIP and DINOv2 look at. Square
+  // so their centre crop doesn't cut off the top and bottom of a tall chair.
+  const side = Math.max(chair.width, chair.height)
+  // (two steps: sharp would otherwise resize before extending)
+  const square = await sharp(chair.rgb, { raw: { width: chair.width, height: chair.height, channels: 3 } })
+    .extend({
+      top: Math.floor((side - chair.height) / 2),
+      bottom: Math.ceil((side - chair.height) / 2),
+      left: Math.floor((side - chair.width) / 2),
+      right: Math.ceil((side - chair.width) / 2),
+      background: '#ffffff',
+    })
+    .raw()
+    .toBuffer()
+  const small = await sharp(square, { raw: { width: side, height: side, channels: 3 } })
+    .resize(224, 224)
+    .raw()
+    .toBuffer()
+
+  const rgb = new Uint8Array(small)
+  const embedding = await clipEmbedding(rgb, 224, 224)
+  const dino = await dinoEmbedding(rgb, 224, 224)
   return { jpeg, embedding, dino, hash: hashBytes(rgb) }
 }
 
