@@ -1,11 +1,11 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { supabaseAdmin } from '../../lib/supabase'
+import { supabaseAdmin, BackendNotConfiguredError } from '../../lib/supabase'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') return res.status(405).end()
 
-  const limit  = Math.min(Number(req.query.limit  ?? 24), 100)
-  const offset = Number(req.query.offset ?? 0)
+  const limit  = Math.min(Math.max(Math.trunc(Number(req.query.limit)) || 24, 1), 100)
+  const offset = Math.max(Math.trunc(Number(req.query.offset)) || 0, 0)
 
   try {
     const sb = supabaseAdmin()
@@ -15,10 +15,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .order('uploaded_at', { ascending: false })
       .range(offset, offset + limit - 1)
 
-    if (error) throw error
+    if (error) throw new Error(`DB select: ${error.message}`)
     res.setHeader('Cache-Control', 's-maxage=30, stale-while-revalidate=60')
     return res.status(200).json({ chairs: data ?? [] })
-  } catch (err: any) {
-    return res.status(500).json({ error: err.message })
+  } catch (err: unknown) {
+    // Details go to the server log, never to the browser
+    console.error('[chairs]', err)
+    if (err instanceof BackendNotConfiguredError) {
+      return res.status(503).json({ error: 'The chair network is offline (backend not configured).' })
+    }
+    return res.status(500).json({ error: 'Could not load the chair registry.' })
   }
 }
