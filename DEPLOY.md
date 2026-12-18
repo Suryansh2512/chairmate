@@ -38,7 +38,7 @@ git push -u origin main
 2. Wait ~2 min for provisioning
 
 3. **SQL Editor** → New query → paste entire `supabase-setup.sql` → Run
-   This creates the table, indexes, RLS policies, and seeds 8 demo chairs.
+   This creates the table, indexes and RLS policies.
 
 4. **Storage** → New bucket
    - Name: `chairs`
@@ -85,7 +85,14 @@ git push -u origin main
 
 ## PART 2: SEED IT BEFORE GOING LIVE
 
-Before posting anywhere, upload 15–20 chairs yourself so visitors see real matches.
+Load the 56 starter chairs (real, credited Wikimedia Commons photos) so the first
+visitors get matches. With `.env.local` filled in:
+
+```bash
+npm run seed
+```
+
+Then upload 15–20 chairs of your own on top, so the registry isn't only starters.
 
 **Where to get chair photos:**
 - Your own desk chair (obvious)
@@ -100,20 +107,22 @@ The more variety in countries and chair types, the better the first impression.
 
 ## PART 3: HOW THE MATCHING WORKS + HOW TO IMPROVE IT
 
-### Current approach: CLIP
-Each upload gets a 512-number CLIP image embedding (`lib/clip.ts`), computed on the
-server with the open `Xenova/clip-vit-base-patch32` model. Matches are the chairs with
-the highest cosine similarity among the newest 500. See the README for measured accuracy.
+### Current approach: CLIP + DINOv2
+Each upload gets two image embeddings, computed on the server: CLIP
+(`Xenova/clip-vit-base-patch32`, 512 numbers) and DINOv2 (`onnx-community/dinov2-small`,
+384 numbers). Matching corrects the CLIP vectors for photo style and blends the two
+(`lib/matchSpace.ts`), across the newest 500 uploads plus all starter chairs. See the
+README, "How matching works", for why and for measured accuracy.
 
 What this means for deploying:
-- **No extra keys or services.** The model (~89 MB) downloads from Hugging Face on the
-  first request of a cold function and is cached in `/tmp`. That request takes ~5 s;
-  later ones ~0.1 s.
+- **No extra keys or services.** The models (~89 MB + ~24 MB) download from Hugging Face
+  on the first request of a cold function and are cached in `/tmp`. That request takes
+  ~5–6 s; later ones ~0.2 s.
 - **Function size:** `next.config.js` leaves out onnxruntime's 343 MB GPU library, which
   keeps the upload function around 120 MB, under Vercel's 250 MB limit.
-- **Memory:** ~450 MB while running. The default function memory is enough.
+- **Memory:** ~500 MB while running. The default function memory is enough.
 - **After deploying over an older version,** run `npm run backfill` locally (with
-  `.env.local` filled in) so chairs uploaded before the switch can be matched again.
+  `.env.local` filled in) so chairs uploaded before DINOv2 was added can be matched again.
 
 ### Upgrade 1: bundle the model
 If you'd rather not depend on Hugging Face at runtime, download the model files into the

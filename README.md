@@ -23,7 +23,7 @@ ChairMate treats furniture with the emotional gravity it deserves. The loading s
 | Styling | Tailwind CSS |
 | Database | Supabase PostgreSQL |
 | Storage | Supabase Storage |
-| Embeddings | CLIP ViT-B/32 image model, run on the server (transformers.js) |
+| Embeddings | CLIP ViT-B/32 + DINOv2 small image models, run on the server (transformers.js) |
 | Similarity | Cosine similarity in JS (pgvector optional) |
 
 ---
@@ -72,10 +72,10 @@ POST /api/upload  (JSON with base64 image)
         ↓
 1. Decode + validate with sharp (rejects non-images)
 2. Re-encode to 1024px JPEG, stripping EXIF/GPS metadata
-3. CLIP image embedding (512 numbers) from the decoded pixels
-4. Upload image → Supabase Storage
-5. Store chair + embedding → PostgreSQL
-6. Compare against the 500 newest chairs that have a CLIP embedding (cosine similarity)
+3. Two image embeddings from the decoded pixels: CLIP (512 numbers) and DINOv2 (384)
+4. Compare against the 500 newest uploads plus all starter chairs
+5. Upload image → Supabase Storage
+6. Store chair + embeddings → PostgreSQL
 7. Return top 5 matches + analysis
         ↓
 Match screen renders
@@ -85,39 +85,65 @@ Match screen renders
 
 ## Embedding Pipeline
 
-### CLIP image embeddings
+### Image embeddings
 `processImage()` in `lib/analysis.ts` shrinks the photo so its short side is 224px and
-passes it to `clipEmbedding()` in `lib/clip.ts`. That runs the open CLIP ViT-B/32 model
-(`Xenova/clip-vit-base-patch32`, 8-bit, ~89 MB) on the server and returns 512 numbers
-that describe what is in the photo: shape, style, material. Background and lighting
-matter much less than they did with the old colour histogram.
+runs two open image models on the server (no API key, no per-image cost):
 
-- **No API key, no per-image cost.** The model downloads from Hugging Face on the first
-  request of a cold server and is cached in the temp folder (`CLIP_CACHE_DIR` to change).
-- **Speed:** about 5 s for that first request (download + load), then ~0.1 s per photo.
-  Uses ~450 MB of RAM.
-- **Match %:** raw CLIP scores never reach 0, so `matchScore()` in `lib/clip.ts`
-  rescales them: 0.60 → 0%, 0.95 → 100%. On real-world test photos a typical best match
-  shows about 63% and an unrelated kind of chair under 10%. Clean catalog shots read
-  higher against each other (white backgrounds look alike).
+- **CLIP ViT-B/32** (`lib/clip.ts`, `Xenova/clip-vit-base-patch32`, 8-bit, ~89 MB): 512
+  numbers. CLIP knows what things are called, so it also powers the chair report.
+- **DINOv2 small** (`lib/dino.ts`, `onnx-community/dinov2-small`, 8-bit, ~24 MB): 384
+  numbers. Trained on pictures only, it pays more attention to shape and parts.
 
-Measured on 100 catalog photos of 32 armchairs plus 24 tables and sofas: a different photo
-of the same chair was the top match 88% of the time (colour histogram: 72%) and in the top
-5 96% of the time (86%). On harsher test shots (small chair, dark noisy background,
-tinted light) the same product was in the top 5 66% of the time vs 9% for the histogram.
-It is good, not magic: very similar chairs (two beige armchairs) can still swap places.
+Both download from Hugging Face on the first request of a cold server and are cached in
+the temp folder (`CLIP_CACHE_DIR` to change). First request: about 5–6 s. After that:
+~0.2 s per photo. Uses ~500 MB of RAM.
 
-On 200 real-world ImageNet photos (folding, rocking and barber chairs, thrones) mixed
-with the 100 armchairs, the top match was the same kind of chair 56–94% of the time
-depending on the kind (chance: 17%).
+### How matching works
+CLIP alone made bad pairs. Any two product photos on a white background scored about
+0.9, the same as two photos of one chair. A brown slatted plastic armchair came out as a
+"strong resemblance" to a black metal-legged IKEA chair. Two fixes, in `lib/matchSpace.ts`:
 
-**Existing rows:** chairs saved before the switch have no CLIP embedding and are skipped
-by matching. Run `npm run backfill` once (reads `.env.local`) to re-embed the ones stored
-in your bucket. The seed rows point at random picsum.photos pictures, not chairs, so the
-script leaves them alone.
+1. **CLIP is corrected first.** Every CLIP vector has the average chair photo taken away
+   and its "phone photo vs studio shot" direction removed, so what's left is mostly about
+   the chair. Both come from `lib/clip-match-space.json`, built by `npm run match-space`
+   from ~250 everyday photos and ~125 studio shots.
+2. **CLIP and DINOv2 are blended**, half each.
+
+Measured on 200 real-world photos (folding, rocking and barber chairs, thrones) and 100
+catalog photos of 32 armchairs:
+
+| | right kind of chair is the top match | same chair, other photo, is the top match |
+|---|---|---|
+| CLIP alone (before) | 79% | 84% |
+| DINOv2 alone | 92% | 68% |
+| Blend (now) | 86% | 88% |
+
+The test photos also helped build the correction, so these numbers flatter it a little.
+It is still not magic: two cheap plastic chairs will look related, and a small registry
+means the "best" match may only be the least bad one.
+
+**Match %:** `matchScore()` maps the blended similarity 0.05 → 0% and 0.85 → 100%.
+Unrelated chairs show about 0%, a typical best match among the starter chairs about 40%,
+the same chair from another angle about 75%, near-twins (two black office chairs shot on
+white) 100%. Below 45% the match screen says "Nearest
+Chair Found" instead of "Match Found". The very same photo uploaded twice is never shown
+as a match.
+
+### Starter chairs
+`data/starter-chairs.json` holds 56 photos of common chairs (office, mesh, folding,
+monobloc, rocking, Adirondack, Windsor, wingback, bar stool, bean bag, barber, throne and
+more) from Wikimedia Commons, all public domain or Creative Commons, with their
+embeddings and reports worked out. `npm run seed` loads them. They are marked `is_seed`,
+always take part in matching, link to their photo credit, and are listed on `/credits`.
+Images are hotlinked from upload.wikimedia.org. Their countries were picked at random.
+Remove them with `delete from chairs where is_seed;`.
+
+**Existing rows:** chairs saved before DINOv2 was added have no `dino_embedding` and are
+skipped by matching. Run `npm run backfill` once (reads `.env.local`) to re-embed the ones
+stored in your bucket.
 
 ### Chair report
-The report is read from the photo by the same CLIP embedding (`lib/report.ts`), with no
+The report is read from the photo by the CLIP embedding (`lib/report.ts`), with no
 extra model. Every possible answer has a few plain descriptions in `lib/reportPrompts.ts`
 ("a folding chair", "a chair in a school classroom"). Their CLIP text embeddings are
 computed ahead of time into `lib/clip-text-embeddings.json`, and the photo gets
@@ -155,6 +181,7 @@ chairmate/
 │   ├── _app.tsx           # App wrapper + grain overlay
 │   ├── _document.tsx      # Font loading
 │   ├── index.tsx          # Main page (landing → upload → result)
+│   ├── credits.tsx        # Photo credits for the starter chairs
 │   └── api/
 │       ├── upload.ts      # Core: upload + embed + match
 │       ├── chairs.ts      # Gallery API
@@ -168,12 +195,17 @@ chairmate/
 │   ├── supabase.ts        # Server-only Supabase client
 │   ├── types.ts           # Types, constants, loading messages
 │   ├── analysis.ts        # Image decoding and validation
-│   ├── clip.ts            # CLIP model, image embedding, match score
+│   ├── clip.ts            # CLIP model and image embedding
+│   ├── dino.ts            # DINOv2 model and image embedding
+│   ├── matchSpace.ts      # How two chairs are compared, match %
+│   ├── clip-match-space.json      # Generated by npm run match-space
 │   ├── report.ts          # Chair report from the CLIP embedding
 │   ├── reportPrompts.ts   # Report labels + the descriptions CLIP compares
 │   └── clip-text-embeddings.json  # Generated by npm run text-embeddings
 ├── scripts/
-│   ├── backfill-embeddings.ts  # Re-embed old rows with CLIP
+│   ├── backfill-embeddings.ts  # Re-embed old rows
+│   ├── seed-starter-chairs.ts  # npm run seed: load data/starter-chairs.json
+│   ├── build-match-space.ts    # Rebuild lib/clip-match-space.json
 │   └── build-text-embeddings.ts  # Regenerate the report's text embeddings
 ├── styles/
 │   └── globals.css        # Grain texture, animations, typography
