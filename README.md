@@ -127,10 +127,8 @@ street and room backgrounds (each chair's photos on different backgrounds):
 |---|---|---|---|
 | CLIP alone, whole photo (first version) | 79% | 84% | 2% |
 | Blend, whole photo | 85% | 88% | 2% |
-| Blend, background removed (now) | 80% | 86% | 68% (see note) |
+| Blend, background removed (now) | 80% | 86% | 65% |
 
-The last column (68%) was measured with the cutout and crop but before the square padding
-was added.
 The middle column barely moves because catalog photos already have plain backgrounds.
 The first column drops a little because some of it came from backgrounds: barber chairs
 are photographed in barber shops, thrones in palaces. That's the background matching
