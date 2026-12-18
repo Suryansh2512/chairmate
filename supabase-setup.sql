@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS chairs (
   likely_owner     TEXT NOT NULL DEFAULT 'Unknown',
   embedding        TEXT,          -- JSON-encoded CLIP embedding (512 floats)
   dino_embedding   TEXT,          -- JSON-encoded DINOv2 embedding (384 floats)
+  embed_version    SMALLINT,      -- how the embeddings were made (lib/analysis.ts)
   is_seed          BOOLEAN NOT NULL DEFAULT false,  -- starter chair, not a real upload
   credit           TEXT,          -- photo credit, for starter photos
   credit_url       TEXT,          -- where the credit links to
@@ -27,6 +28,7 @@ CREATE TABLE IF NOT EXISTS chairs (
 
 -- Upgrading an older table: add the newer columns
 ALTER TABLE chairs ADD COLUMN IF NOT EXISTS dino_embedding TEXT;
+ALTER TABLE chairs ADD COLUMN IF NOT EXISTS embed_version SMALLINT;
 ALTER TABLE chairs ADD COLUMN IF NOT EXISTS is_seed BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE chairs ADD COLUMN IF NOT EXISTS credit TEXT;
 ALTER TABLE chairs ADD COLUMN IF NOT EXISTS credit_url TEXT;

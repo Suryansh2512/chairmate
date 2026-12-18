@@ -2,7 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { v4 as uuidv4 } from 'uuid'
 import { supabaseAdmin, BackendNotConfiguredError } from '../../lib/supabase'
 import {
-  cosine, processImage, parseEmbedding, InvalidImageError,
+  cosine, processImage, parseEmbedding, InvalidImageError, EMBED_VERSION,
 } from '../../lib/analysis'
 import { chairSimilarity, matchFeatures, matchScore } from '../../lib/matchSpace'
 import { DINO_DIMS } from '../../lib/dino'
@@ -62,7 +62,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const sb = supabaseAdmin()
 
     // --- Find similar chairs (CLIP + DINOv2 embeddings, compared in JS) ---
-    // Only chairs with both embeddings can be compared. Rows from older
+    // Only chairs embedded the same way can be compared. Rows from older
     // versions are skipped until `npm run backfill` re-embeds them.
     // Starter chairs (is_seed) are always compared, so they don't drop out
     // of the newest-500 window as real uploads pile up.
@@ -70,13 +70,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       sb.from('chairs')
         .select(`${PUBLIC_COLUMNS},embedding,dino_embedding`)
         .eq('is_seed', false)
-        .not('dino_embedding', 'is', null)
+        .eq('embed_version', EMBED_VERSION)
         .order('uploaded_at', { ascending: false })
         .limit(500),
       sb.from('chairs')
         .select(`${PUBLIC_COLUMNS},embedding,dino_embedding`)
         .eq('is_seed', true)
-        .not('dino_embedding', 'is', null)
+        .eq('embed_version', EMBED_VERSION)
         .limit(1000),
     ])
     if (recent.error) throw new Error(`DB select: ${recent.error.message}`)
@@ -126,6 +126,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         image_url:        publicUrl,
         embedding:        JSON.stringify(embedding),
         dino_embedding:   JSON.stringify(dino),
+        embed_version:    EMBED_VERSION,
         country:          countryObj.name,
         country_flag:     countryObj.flag,
         chair_type:       analysis.chair_type,
