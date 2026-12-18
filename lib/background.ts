@@ -12,7 +12,7 @@ import './clip'
 // a wooden chair on grass. Tested on 100 catalog photos of 32 armchairs, each
 // pasted onto one of 6 garden, street and room backgrounds: without this step
 // the same chair was the top match 2% of the time (photos matched by
-// background); with it, 68%.
+// background); with it, 65%.
 //
 // Model: IS-Net general use (DIS), 8-bit weights, ~44 MB, MIT licence.
 // About 1.4 s per photo on one CPU core.
