@@ -23,8 +23,8 @@ ChairMate treats furniture with the emotional gravity it deserves. The loading s
 | Styling | Tailwind CSS |
 | Database | Supabase PostgreSQL |
 | Storage | Supabase Storage |
-| Embeddings | Color histogram (demo) / CLIP (production) |
-| Similarity | Cosine similarity / pgvector |
+| Embeddings | IS-Net background removal, then CLIP ViT-B/32 + DINOv2 small, all run on the server (ONNX) |
+| Similarity | Cosine similarity in JS (pgvector optional) |
 
 ---
 
@@ -64,16 +64,20 @@ npm run dev
 ## Architecture
 
 ```
-User uploads chair photo
+User picks a chair photo
         ↓
-POST /api/upload
+Browser shrinks it to max 1600px JPEG (keeps the request under Vercel's 4.5 MB limit)
         ↓
-1. Parse multipart form (formidable)
-2. Upload image → Supabase Storage
-3. Generate embedding (color histogram or CLIP)
-4. Store chair + embedding → PostgreSQL
-5. Find similar chairs (cosine similarity)
-6. Return top 5 matches + analysis
+POST /api/upload  (JSON with base64 image)
+        ↓
+1. Decode + validate with sharp (rejects non-images)
+2. Re-encode to 1024px JPEG, stripping EXIF/GPS metadata
+3. Cut the chair out (background removed, cropped), then two image embeddings of it:
+   CLIP (512 numbers) and DINOv2 (384)
+4. Compare against the 500 newest uploads plus all starter chairs
+5. Upload image → Supabase Storage
+6. Store chair + embeddings → PostgreSQL
+7. Return top 5 matches + analysis
         ↓
 Match screen renders
 ```
@@ -82,41 +86,107 @@ Match screen renders
 
 ## Embedding Pipeline
 
-### Demo Mode (default)
-Uses a 128-dimensional color histogram vector:
-- 32 bins each for R, G, B channels + 32 luminance bins
-- Works without any external API
-- Matches chairs by color profile (surprisingly effective for plastic chairs)
+### Image embeddings
+`processImage()` in `lib/analysis.ts` first cuts the chair out of the photo: IS-Net
+(`lib/background.ts`, `xrds/isnet-general-onnx-int8`, 8-bit, ~44 MB, MIT) finds the main
+object, the background is painted white, and the picture is cropped to the chair and
+padded to a square. If it finds no clear object, the whole photo is used. Your stored
+photo is untouched; only what the models look at changes.
 
-### Production Mode
-Replace `generateEmbedding()` in `lib/embeddings.ts` with CLIP:
+Then two open image models run on that 224px square (no API key, no per-image cost):
 
-**Option A — @xenova/transformers (free, on-device)**
-```bash
-npm install @xenova/transformers
-```
-Uncomment the `generateCLIPEmbedding` path in `lib/embeddings.ts`.
+- **CLIP ViT-B/32** (`lib/clip.ts`, `Xenova/clip-vit-base-patch32`, 8-bit, ~89 MB): 512
+  numbers. CLIP knows what things are called, so it also powers the chair report.
+- **DINOv2 small** (`lib/dino.ts`, `onnx-community/dinov2-small`, 8-bit, ~24 MB): 384
+  numbers. Trained on pictures only, it pays more attention to shape and parts.
 
-**Option B — Replicate API (easiest)**
-```typescript
-const response = await fetch('https://api.replicate.com/v1/predictions', {
-  method: 'POST',
-  headers: { Authorization: `Token ${process.env.REPLICATE_API_TOKEN}` },
-  body: JSON.stringify({
-    version: 'openai/clip:...',
-    input: { image: imageUrl }
-  })
-})
-```
+All three download from Hugging Face on the first request of a cold server (~160 MB) and
+are cached in the temp folder (`CLIP_CACHE_DIR` to change). First request: about 8–10 s.
+After that: ~1.5 s per photo on one CPU core, most of it the background removal. Uses
+about 1 GB of RAM (Vercel functions get 2 GB by default).
 
-**Option C — OpenAI embeddings with vision**
-Generate a description via GPT-4V, then embed the description.
+### How matching works
+CLIP alone made bad pairs. Any two product photos on a white background scored about
+0.9, the same as two photos of one chair. A brown slatted plastic armchair came out as a
+"strong resemblance" to a black metal-legged IKEA chair. And both models look at the
+whole photo, so a white plastic chair on grass matched a wooden chair on grass. Three
+fixes:
 
-### pgvector (production similarity search)
-1. Enable pgvector in Supabase: `CREATE EXTENSION vector`
-2. Change `embedding TEXT` → `embedding vector(512)` in the schema
-3. Uncomment the `find_similar_chairs` function in `supabase-setup.sql`
-4. The API route will automatically use it
+1. **Background removed** before anything else (above).
+2. **CLIP is corrected** (`lib/matchSpace.ts`). Every CLIP vector has the average chair photo taken away
+   and its "phone photo vs studio shot" direction removed, so what's left is mostly about
+   the chair. Both come from `lib/clip-match-space.json`, built by `npm run match-space`
+   from ~250 everyday photos and ~125 studio shots.
+3. **CLIP and DINOv2 are blended**, half each.
+
+Measured on 200 real-world photos (folding, rocking and barber chairs, thrones), 100
+catalog photos of 32 armchairs, and the same 100 catalog photos pasted onto garden,
+street and room backgrounds (each chair's photos on different backgrounds):
+
+| | right kind of chair is the top match | same chair, other photo | same chair, mixed backgrounds |
+|---|---|---|---|
+| CLIP alone, whole photo (first version) | 79% | 84% | 2% |
+| Blend, whole photo | 85% | 88% | 2% |
+| Blend, background removed (now) | 80% | 86% | 65% |
+
+The middle column barely moves because catalog photos already have plain backgrounds.
+The first column drops a little because some of it came from backgrounds: barber chairs
+are photographed in barber shops, thrones in palaces. That's the background matching
+you don't want. The test photos also helped build the correction, so these numbers
+flatter it a little.
+It is still not magic: two cheap plastic chairs will look related, and a small registry
+means the "best" match may only be the least bad one.
+
+**Match %:** `matchScore()` maps the blended similarity 0.05 → 0% and 0.85 → 100%.
+Unrelated chairs show about 0%, a typical best match among the starter chairs about 40%,
+the same chair from another angle about 75%, near-twins (two black office chairs shot on
+white) 100%. Below 45% the match screen says "Nearest
+Chair Found" instead of "Match Found". The very same photo uploaded twice is never shown
+as a match.
+
+### Starter chairs
+`data/starter-chairs.json` holds 56 photos of common chairs (office, mesh, folding,
+monobloc, rocking, Adirondack, Windsor, wingback, bar stool, bean bag, barber, throne and
+more) from Wikimedia Commons, all public domain or Creative Commons, with their
+embeddings and reports worked out. `npm run seed` loads them. They are marked `is_seed`,
+always take part in matching, link to their photo credit, and are listed on `/credits`.
+Images are hotlinked from upload.wikimedia.org. Their countries were picked at random.
+Remove them with `delete from chairs where is_seed;`.
+
+**Existing rows:** each chair stores `embed_version`, and matching only compares chairs
+embedded the current way (`EMBED_VERSION` in `lib/analysis.ts`). Chairs saved by older
+versions are skipped until you run `npm run backfill` (reads `.env.local`), which
+re-embeds the ones stored in your bucket. Bump `EMBED_VERSION` whenever the embedding
+steps change.
+
+### Chair report
+The report is read from the photo by the CLIP embedding (`lib/report.ts`), with no
+extra model. Every possible answer has a few plain descriptions in `lib/reportPrompts.ts`
+("a folding chair", "a chair in a school classroom"). Their CLIP text embeddings are
+computed ahead of time into `lib/clip-text-embeddings.json`, and the photo gets
+whichever answer it is closest to.
+
+- **Chair type, era, likely owner:** the closest description wins. The scientific name
+  belongs to the chair type.
+- **Student probability, structural integrity, emotional resilience, rarity:** each is
+  a tug of war between two descriptions (student setting vs not, sturdy vs broken, worn
+  vs new, ordinary vs unusual), shown as 1–99.
+
+How good it is, on test photos: armchairs were called Armchair 78% of the time, thrones
+got "Possibly ancient" every time and "Ornate Antique" 54% of the time, rocking chairs
+were Rocking Chair 44% of the time. Folding vs stackable chairs is close to a coin toss
+(both are event chairs). Owner and era are jokes, so "right" is loose: catalog photos on
+plain backgrounds nearly always get "Unknown. The chair does not speak of its past."
+Structural integrity was not tested on broken chairs (no labelled photos).
+
+After editing any description, run `npm run text-embeddings`. The server refuses to
+build a report if a description has no stored embedding.
+
+### pgvector
+The matching loop runs in JavaScript and only looks at the newest 500 chairs. For more
+than that, use the commented pgvector section at the bottom of `supabase-setup.sql`.
+The API route does **not** use it yet; you would need to switch `pages/api/upload.ts`
+to call the `match_chairs()` function.
 
 ---
 
@@ -128,6 +198,7 @@ chairmate/
 │   ├── _app.tsx           # App wrapper + grain overlay
 │   ├── _document.tsx      # Font loading
 │   ├── index.tsx          # Main page (landing → upload → result)
+│   ├── credits.tsx        # Photo credits for the starter chairs
 │   └── api/
 │       ├── upload.ts      # Core: upload + embed + match
 │       ├── chairs.ts      # Gallery API
@@ -136,12 +207,24 @@ chairmate/
 │   ├── UploadZone.tsx     # Drag-and-drop image upload
 │   ├── LoadingScreen.tsx  # The scientific investigation
 │   ├── MatchScreen.tsx    # Match reveal + chair report
-│   └── GlobalGallery.tsx  # Scrolling global chair registry
+│   └── Gallery.tsx        # Scrolling global chair registry
 ├── lib/
-│   ├── supabase.ts        # Supabase client
+│   ├── supabase.ts        # Server-only Supabase client
 │   ├── types.ts           # Types, constants, loading messages
-│   ├── embeddings.ts      # Image embedding pipeline
-│   └── chairAnalysis.ts   # Chair personality analysis
+│   ├── analysis.ts        # Image decoding and validation
+│   ├── clip.ts            # CLIP model and image embedding
+│   ├── dino.ts            # DINOv2 model and image embedding
+│   ├── background.ts      # Cut the chair out before matching
+│   ├── matchSpace.ts      # How two chairs are compared, match %
+│   ├── clip-match-space.json      # Generated by npm run match-space
+│   ├── report.ts          # Chair report from the CLIP embedding
+│   ├── reportPrompts.ts   # Report labels + the descriptions CLIP compares
+│   └── clip-text-embeddings.json  # Generated by npm run text-embeddings
+├── scripts/
+│   ├── backfill-embeddings.ts  # Re-embed old rows
+│   ├── seed-starter-chairs.ts  # npm run seed: load data/starter-chairs.json
+│   ├── build-match-space.ts    # Rebuild lib/clip-match-space.json
+│   └── build-text-embeddings.ts  # Regenerate the report's text embeddings
 ├── styles/
 │   └── globals.css        # Grain texture, animations, typography
 ├── supabase-setup.sql     # Database schema + RLS
@@ -153,22 +236,21 @@ chairmate/
 ## Customization
 
 ### Loading messages
-Edit `LOADING_MESSAGES` in `lib/types.ts`. The more absurdly specific, the better.
+Edit `LOADING_MSGS` in `lib/types.ts`. The more absurdly specific, the better.
 
 ### Chair analysis
-Edit `analyzeChair()` in `lib/chairAnalysis.ts` to change chair personality traits, eras, and scientific classifications.
+Edit the labels and descriptions in `lib/reportPrompts.ts`, then run `npm run text-embeddings`. Short, concrete, visual descriptions work best ("a metal folding chair", not "a resilient chair").
 
 ### Countries
-Add more countries to `SAMPLE_COUNTRIES` in `lib/types.ts`.
+Add more countries to `COUNTRIES` in `lib/types.ts`.
 
 ---
 
-## Demo Mode
+## Without a backend
 
-If no Supabase credentials are configured, the app falls back to:
-- Mock match results from `generateMockResult()` in `pages/index.tsx`
-- Sample chairs from `picsum.photos` in `GlobalGallery.tsx`
-- Full UI experience, no backend required
+If the Supabase variables are missing, the page still loads and the gallery shows sample
+chairs, but uploads show an error ("The chair network is offline"). There is no fake
+match result: an earlier version showed one whenever anything failed, which hid real bugs.
 
 ---
 

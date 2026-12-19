@@ -1,0 +1,130 @@
+/**
+ * What the chair report can say, and the plain descriptions CLIP uses to
+ * decide which one fits a photo.
+ *
+ * After editing any prompt here, run `npm run text-embeddings` to regenerate
+ * lib/clip-text-embeddings.json. The server refuses to start the report if a
+ * prompt has no stored embedding, so a forgotten regenerate shows up at once.
+ */
+
+export interface LabelDef {
+  label: string
+  prompts: string[]
+}
+
+export interface ChairTypeDef extends LabelDef {
+  /** Each chair type has its own made-up Latin name */
+  scientific_name: string
+}
+
+/** A score from 0 to 100: how much more the photo looks like `high` than `low` */
+export interface ScaleDef {
+  high: string[]
+  low: string[]
+}
+
+export const CHAIR_TYPE_DEFS: ChairTypeDef[] = [
+  { label: 'Standard Academic Plastic', scientific_name: 'Sella academica plastica',
+    prompts: ['a molded plastic chair', 'a cheap plastic school chair'] },
+  { label: 'Bureaucratic Office Swivel', scientific_name: 'Chaise bureaucraticus modernus',
+    prompts: ['an office swivel chair with wheels', 'a padded black office chair'] },
+  { label: 'Mesh Back Professional', scientific_name: 'Cathedra reticulata laborans',
+    prompts: ['an ergonomic mesh back office chair', 'a desk chair with a mesh backrest'] },
+  { label: 'Gaming Chair (Overconfident)', scientific_name: 'Sella lusoria fulgens',
+    prompts: ['a racing style gaming chair', 'a gaming chair with colored stripes'] },
+  { label: 'Dining Chair (Aspirational)', scientific_name: 'Sedia vulgaris domesticus',
+    prompts: ['a wooden dining chair', 'an upholstered dining chair'] },
+  { label: 'Stackable Event Chair', scientific_name: 'Sedimentum habitatorus communis',
+    prompts: ['a padded banquet chair for events', 'a stack of identical chairs'] },
+  { label: 'Folding Chair (Resilient)', scientific_name: 'Sella plicatilis perseverans',
+    prompts: ['a folding chair', 'a collapsible folding chair', 'a folded up metal chair'] },
+  { label: 'Vintage Wooden Institution', scientific_name: 'Scamnum officinalis antiquus',
+    prompts: ['an old wooden chair', 'a vintage wooden chair'] },
+  { label: 'Rocking Chair (Contemplative)', scientific_name: 'Sella oscillans meditabunda',
+    prompts: ['a rocking chair'] },
+  { label: 'Ornate Antique (Probably Haunted)', scientific_name: 'Cathedra baroca spectralis',
+    prompts: ['an ornate antique chair with carved legs', 'a french style antique chair'] },
+  { label: 'Government-Issue Unknown Origin', scientific_name: 'Sedes publica incognita',
+    prompts: ['an old grey metal chair', 'a steel institutional waiting room chair'] },
+  { label: 'Armchair (Emotionally Available)', scientific_name: 'Thronus domesticus comfortabilis',
+    prompts: ['an upholstered armchair', 'a leather armchair', 'a lounge chair'] },
+  { label: 'Stool (Backless by Choice)', scientific_name: 'Scabellum dorsoliberum',
+    prompts: ['a stool', 'a bar stool', 'an ottoman footstool'] },
+  { label: 'Bean Bag (Optimistic)', scientific_name: 'Saccus sedentarius optimisticus',
+    prompts: ['a bean bag chair'] },
+]
+
+export const ERA_DEFS: LabelDef[] = [
+  { label: 'Late Soviet Academia (1985–1991)',
+    prompts: ['a worn wooden and metal school chair from the 1980s'] },
+  { label: 'Post-IKEA Democratization Era (2003–present)',
+    prompts: ['a simple modern scandinavian flat-pack chair'] },
+  { label: 'Pre-Pandemic Office Surplus (2015–2019)',
+    prompts: ['a modern black office chair'] },
+  { label: 'Classic Institutional Procurement (1992–2008)',
+    prompts: ['a plastic chair with metal legs in a school or hospital'] },
+  { label: 'Amazon Marketplace Era (2016–present)',
+    prompts: ['a cheap trendy chair from an online store', 'a gaming chair'] },
+  { label: 'Garage Sale Period (indeterminate)',
+    prompts: ['an old secondhand mismatched chair', 'a worn out used chair'] },
+  { label: 'Government Issue (undatable)',
+    prompts: ['a grey steel government office chair'] },
+  { label: 'Unknown. Possibly ancient.',
+    prompts: ['an antique ornate carved wooden chair', 'a throne'] },
+]
+
+export const OWNER_DEFS: LabelDef[] = [
+  { label: 'Engineering student, 3rd year',
+    prompts: ['a chair at a messy student desk with a laptop'] },
+  { label: 'Underpaid government employee',
+    prompts: ['a chair in a government office with stacks of paperwork'] },
+  { label: 'PhD candidate (Year 7)',
+    prompts: ['a chair in a cluttered university lab'] },
+  { label: 'Someone\'s parent who bought it in 1998',
+    prompts: ['an old chair in a family living room'] },
+  { label: 'A startup founder with no budget',
+    prompts: ['a cheap chair in a bare startup office'] },
+  { label: 'A teacher who deserved better',
+    prompts: ['a chair in a school classroom'] },
+  { label: 'An overworked junior developer',
+    prompts: ['an office chair at a desk with computer monitors'] },
+  { label: 'A student who inherited it from a student',
+    prompts: ['a worn secondhand chair in a dorm room'] },
+  { label: 'Unknown. The chair does not speak of its past.',
+    prompts: ['a chair alone on a plain white background', 'a chair alone in an empty room'] },
+  { label: 'A freelancer who works from bed anyway',
+    prompts: ['a chair next to a bed in a bedroom'] },
+]
+
+export const SCALE_DEFS = {
+  /** "Student Probability" */
+  student: {
+    high: ['a chair in a student dorm room', 'a chair in a classroom', 'a chair at a desk covered in textbooks'],
+    low: ['a chair in a living room', 'a chair in a corporate office', 'a chair in a restaurant', 'a chair in a furniture catalog'],
+  },
+  /** "Structural Integrity" */
+  structural: {
+    high: ['a sturdy, solid chair in good condition'],
+    low: ['a broken, damaged chair', 'a wobbly chair that is falling apart'],
+  },
+  /** "Emotional Resilience": how much the chair has clearly been through */
+  emotional: {
+    high: ['an old, worn, well-used chair', 'a scratched, faded chair that has been through a lot'],
+    low: ['a brand new chair', 'a pristine new chair in a showroom'],
+  },
+  /** "Rarity" (really commonness: higher = more ordinary-looking) */
+  common: {
+    high: ['an ordinary, common, mass-produced chair', 'a cheap generic chair'],
+    low: ['a rare, unusual designer chair', 'a strange one-of-a-kind chair'],
+  },
+} satisfies Record<string, ScaleDef>
+
+/** Every prompt is sent to CLIP as "a photo of ..." */
+export const promptText = (p: string) => `a photo of ${p}`
+
+export function allPrompts(): string[] {
+  const s = new Set<string>()
+  for (const d of [...CHAIR_TYPE_DEFS, ...ERA_DEFS, ...OWNER_DEFS]) d.prompts.forEach(p => s.add(p))
+  for (const d of Object.values(SCALE_DEFS)) [...d.high, ...d.low].forEach(p => s.add(p))
+  return Array.from(s)
+}

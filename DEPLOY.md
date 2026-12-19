@@ -1,9 +1,8 @@
 # ChairMate — Complete Deployment & Growth Guide
 
-## ✅ Build Status
-This project builds clean on Next.js 14.2.29. Zero external parser dependencies.
-The upload API uses base64-encoded JSON instead of multipart/formidable — 
-that was the root cause of your previous error.
+## Build
+Run `npm run build` before you push. Vercel runs the same command and will fail the
+deploy if it fails locally.
 
 ---
 
@@ -39,21 +38,20 @@ git push -u origin main
 2. Wait ~2 min for provisioning
 
 3. **SQL Editor** → New query → paste entire `supabase-setup.sql` → Run
-   This creates the table, indexes, RLS policies, and seeds 8 demo chairs.
+   This creates the table, indexes and RLS policies.
 
 4. **Storage** → New bucket
    - Name: `chairs`
    - Toggle **Public** ON
    - Click Create
 
-5. **Storage → Policies** → Add policy on `chairs` bucket:
-   - Name: `public-read-write`
-   - Allowed operations: SELECT, INSERT
-   - Target roles: `anon`
+5. **Do not** add an INSERT policy for `anon` on the bucket. A public bucket is
+   already readable by URL, and uploads go through the API with the service role key.
+   An anon INSERT policy would let anyone upload any file to your storage.
+   If you added one earlier (older versions of this guide said to), delete it.
 
-6. **Settings → API** → Copy three values:
+6. **Settings → API** → Copy two values:
    - Project URL
-   - anon public key
    - service_role key (secret — never commit this)
 
 ---
@@ -69,7 +67,6 @@ git push -u origin main
    | Variable | Value |
    |---|---|
    | `NEXT_PUBLIC_SUPABASE_URL` | Your project URL |
-   | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Your anon key |
    | `SUPABASE_SERVICE_ROLE_KEY` | Your service role key |
 
 4. Click **Deploy**. Takes ~2 min. You'll get a URL like `chairmate.vercel.app`.
@@ -88,7 +85,14 @@ git push -u origin main
 
 ## PART 2: SEED IT BEFORE GOING LIVE
 
-Before posting anywhere, upload 15–20 chairs yourself so visitors see real matches.
+Load the 56 starter chairs (real, credited Wikimedia Commons photos) so the first
+visitors get matches. With `.env.local` filled in:
+
+```bash
+npm run seed
+```
+
+Then upload 15–20 chairs of your own on top, so the registry isn't only starters.
 
 **Where to get chair photos:**
 - Your own desk chair (obvious)
@@ -103,67 +107,42 @@ The more variety in countries and chair types, the better the first impression.
 
 ## PART 3: HOW THE MATCHING WORKS + HOW TO IMPROVE IT
 
-### Current approach (MVP)
-The app generates a **128-dimensional color histogram** from each uploaded image:
-- 32 bins for Red channel
-- 32 bins for Green channel  
-- 32 bins for Blue channel
-- 32 bins for luminance
+### Current approach: CLIP + DINOv2
+Each upload has its background removed (IS-Net, `lib/background.ts`), then gets two image
+embeddings, computed on the server: CLIP (`Xenova/clip-vit-base-patch32`, 512 numbers)
+and DINOv2 (`onnx-community/dinov2-small`, 384 numbers). Matching corrects the CLIP vectors for photo style and blends the two
+(`lib/matchSpace.ts`), across the newest 500 uploads plus all starter chairs. See the
+README, "How matching works", for why and for measured accuracy.
 
-It then finds chairs with the highest cosine similarity. This works surprisingly well 
-for matching plastic chairs (similar color profiles = similar chairs).
+What this means for deploying:
+- **No extra keys or services.** The models (~89 + ~24 + ~44 MB) download from Hugging
+  Face on the first request of a cold function and are cached in `/tmp`. That request
+  takes ~8–10 s; later ones ~1.5 s on one CPU core.
+- **Function size:** `next.config.js` leaves out onnxruntime's 343 MB GPU library, which
+  keeps the upload function around 120 MB, under Vercel's 250 MB limit.
+- **Memory:** about 1 GB while running (measured 945 MB). The default 2 GB is enough.
+- **After deploying over an older version,** run `npm run backfill` locally (with
+  `.env.local` filled in) so chairs uploaded by the older version can be matched again.
 
-### Upgrade 1: CLIP embeddings (major improvement, free)
-CLIP (from OpenAI) understands image *content*, not just color.
-It would match chairs by shape, style, and material.
+### Upgrade 1: bundle the model
+If you'd rather not depend on Hugging Face at runtime, download the model files into the
+repo (or at build time), set `env.localModelPath` in `lib/clip.ts` and include the folder
+with `outputFileTracingIncludes` in `next.config.js`.
 
-```bash
-# Add to package.json dependencies:
-"@xenova/transformers": "^2.17.0"
-```
-
-Then in `lib/analysis.ts`, replace `colorHistogram()` with:
-
-```typescript
-import { pipeline } from '@xenova/transformers'
-
-async function clipEmbedding(imageBytes: Uint8Array): Promise<number[]> {
-  const extractor = await pipeline('feature-extraction', 'Xenova/clip-vit-base-patch32')
-  const result = await extractor(imageBytes, { pooling: 'mean', normalize: true })
-  return Array.from(result.data)
-}
-```
-
-⚠️ CLIP runs ~3–5 seconds per image on Vercel's serverless functions and needs 
-~500MB memory. Use Vercel Pro tier or switch to Replicate API (below).
-
-### Upgrade 2: Replicate API (easiest CLIP, costs ~$0.001/image)
-```typescript
-const response = await fetch('https://api.replicate.com/v1/predictions', {
-  method: 'POST',
-  headers: {
-    'Authorization': `Token ${process.env.REPLICATE_API_TOKEN}`,
-    'Content-Type': 'application/json',
-  },
-  body: JSON.stringify({
-    version: 'andreasjansson/clip-features:...',
-    input: { image: `data:image/jpeg;base64,${base64}` }
-  })
-})
-```
-
-### Upgrade 3: pgvector (fast similarity at scale)
+### Upgrade 2: pgvector (fast similarity at scale)
 Once you have 1000+ chairs, the JS cosine loop slows down.
 Uncomment the pgvector section at the bottom of `supabase-setup.sql`:
 1. Enable pgvector extension in Supabase
-2. Add `embedding_vec vector(128)` column
+2. Add `embedding_vec vector(512)` column
 3. Create IVFFlat index
-4. Use the `match_chairs()` SQL function
+4. Change `pages/api/upload.ts` to call the `match_chairs()` SQL function
+   (it does not do this yet) and to write `embedding_vec` on insert
 
 This gives you sub-10ms similarity search on millions of chairs.
 
-### Upgrade 4: GPT-4 Vision for real chair analysis
-Replace `analyzeFromHash()` in `lib/analysis.ts`:
+### Upgrade 3: GPT-4 Vision for a written chair analysis
+The report already comes from the photo (CLIP, see README). A vision LLM could add
+free-form text, like a fun fact, on top of `buildReport()` in `lib/report.ts`:
 
 ```typescript
 const response = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -182,7 +161,7 @@ const response = await fetch('https://api.openai.com/v1/chat/completions', {
 })
 ```
 
-Cost: ~$0.005 per image. Makes the analysis real instead of deterministic.
+Cost: ~$0.005 per image, plus an API key and a few seconds per upload.
 
 ---
 
@@ -262,7 +241,7 @@ Once you have traction, in priority order:
 
 5. **Chair Hall of Fame** — community votes on categories (Most Tragic, Most Aspirational, Most Likely to Survive a Fire).
 
-6. **Real CLIP embeddings** — semantic matching instead of color matching.
+6. **Registry-based rarity** — count how many chairs in the registry look like yours. Tried and dropped for now: in real photos CLIP only weakly separates kinds of chair, so the count was noise. Worth retrying with a chair-cropping step first.
 
 ---
 

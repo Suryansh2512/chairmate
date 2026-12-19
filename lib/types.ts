@@ -12,6 +12,10 @@ export interface ChairRecord {
   era: string
   scientific_name: string
   uploaded_at: string
+  /** Photographer credit for starter chairs imported from Wikimedia Commons */
+  credit?: string | null
+  /** Link to the photo's Wikimedia Commons page (author, license) */
+  credit_url?: string | null
 }
 
 export interface UploadResponse {
@@ -37,7 +41,7 @@ export const LOADING_MSGS = [
   'Cross-referencing with 47 national chair databases...',
   'Evaluating structural integrity under academic stress...',
   'Identifying country of manufacture...',
-  'Running chromatic similarity analysis...',
+  'Comparing shape, style and material...',
   'Detecting signs of long-term commitment to this chair...',
   'Consulting the Bureau of Chair Affairs...',
   'Mapping global chair migration patterns...',
@@ -64,52 +68,8 @@ export function pickConnectionMsg(country: string): string {
   return t.replace('{country}', country)
 }
 
-// ── Chair metadata pools ──────────────────────────────────────
-export const CHAIR_TYPES = [
-  'Standard Academic Plastic',
-  'Bureaucratic Office Swivel',
-  'Dining Chair (Aspirational)',
-  'Stackable Event Chair',
-  'Vintage Wooden Institution',
-  'Mesh Back Professional',
-  'Folding Chair (Resilient)',
-  'Government-Issue Unknown Origin',
-  'Amazon Marketplace Era (2016–present)',
-  'Bean Bag (Optimistic)',
-]
-
-export const LIKELY_OWNERS = [
-  'Engineering student, 3rd year',
-  'Underpaid government employee',
-  'PhD candidate (Year 7)',
-  'Someone\'s parent who bought it in 1998',
-  'A startup founder with no budget',
-  'A teacher who deserved better',
-  'An overworked junior developer',
-  'A student who inherited it from a student',
-  'Unknown. The chair does not speak of its past.',
-  'A freelancer who works from bed anyway',
-]
-
-export const ERAS = [
-  'Late Soviet Academia (1985–1991)',
-  'Post-IKEA Democratization Era (2003–present)',
-  'Pre-Pandemic Office Surplus (2015–2019)',
-  'Classic Institutional Procurement (1992–2008)',
-  'Amazon Marketplace Era (2016–present)',
-  'Garage Sale Period (indeterminate)',
-  'Government Issue (undatable)',
-  'Unknown. Possibly ancient.',
-]
-
-export const SCI_NAMES = [
-  'Sedia vulgaris domesticus',
-  'Chaise bureaucraticus modernus',
-  'Sella academica plastica',
-  'Scamnum officinalis antiquus',
-  'Cathedra studiosus proletarius',
-  'Sedimentum habitatorus communis',
-]
+// Chair types, eras and owners live in lib/reportPrompts.ts with the
+// descriptions CLIP uses to choose them.
 
 export const COUNTRIES = [
   { code: 'IN', name: 'India',         flag: '🇮🇳' },

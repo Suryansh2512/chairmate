@@ -20,7 +20,7 @@ export default function MatchScreen({ chair, matches, compatibility, narrative, 
         {/* Header */}
         <div className="text-center mb-8">
           <p className="font-mono text-xs tracking-[.3em] text-muted mb-3 uppercase">Analysis Complete</p>
-          <h1 className="font-serif text-4xl font-black mb-2">Match Found.</h1>
+          <h1 className="font-serif text-4xl font-black mb-2">{!top ? 'Chair Registered.' : compatibility >= 45 ? 'Match Found.' : 'Nearest Chair Found.'}</h1>
           <p className="font-mono text-xs text-muted">The chair network has spoken.</p>
         </div>
 
@@ -44,7 +44,7 @@ export default function MatchScreen({ chair, matches, compatibility, narrative, 
           <div className="animate-fade-in">
             {/* Compatibility ring */}
             <div className="flex flex-col items-center mb-8">
-              <svg width="120" height="120" viewBox="0 0 120 120">
+              {top && <svg width="120" height="120" viewBox="0 0 120 120">
                 <circle cx="60" cy="60" r="48" fill="none" stroke="rgba(26,26,26,0.08)" strokeWidth="5"/>
                 <circle
                   cx="60" cy="60" r="48" fill="none"
@@ -55,7 +55,7 @@ export default function MatchScreen({ chair, matches, compatibility, narrative, 
                 />
                 <text x="60" y="56" textAnchor="middle" fontFamily="Playfair Display,serif" fontSize="24" fontWeight="900" fill="#1A1A1A">{compatibility}%</text>
                 <text x="60" y="70" textAnchor="middle" fontFamily="IBM Plex Mono,monospace" fontSize="8" fill="#6B6B6B">COMPATIBILITY</text>
-              </svg>
+              </svg>}
               <p className="font-mono text-xs text-muted italic text-center max-w-xs mt-2">
                 &ldquo;{narrative}&rdquo;
               </p>
@@ -64,7 +64,7 @@ export default function MatchScreen({ chair, matches, compatibility, narrative, 
             {/* Chair pair */}
             {top ? (
               <>
-                <div className="grid grid-cols-[1fr_auto_1fr] gap-3 items-center mb-4">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-3 items-center mb-4">
                   <div>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={chair.image_url} alt="Your chair"
@@ -77,6 +77,7 @@ export default function MatchScreen({ chair, matches, compatibility, narrative, 
                     <img src={top.image_url} alt="Match"
                       className="aspect-square w-full object-cover rounded-lg border border-charcoal/10 bg-parchment" />
                     <p className="font-mono text-xs text-muted text-center mt-1.5">{top.country_flag} {top.country}</p>
+                    <PhotoCredit chair={top} className="text-center" />
                   </div>
                 </div>
 
@@ -162,6 +163,7 @@ export default function MatchScreen({ chair, matches, compatibility, narrative, 
                 <div className="flex-1 min-w-0">
                   <p className="font-mono text-xs text-charcoal mb-0.5">{m.country_flag} {m.country}</p>
                   <p className="font-mono text-xs text-muted truncate">{m.chair_type}</p>
+                  <PhotoCredit chair={m} />
                 </div>
                 <div className="text-right">
                   <p className="font-mono text-sm font-medium">{Math.round(m.similarity * 100)}%</p>
@@ -180,5 +182,18 @@ export default function MatchScreen({ chair, matches, compatibility, narrative, 
         </p>
       </div>
     </div>
+  )
+}
+
+/** Credit line for starter chairs from Wikimedia Commons (their licenses require it) */
+function PhotoCredit({ chair, className = '' }: { chair: { credit?: string | null; credit_url?: string | null }; className?: string }) {
+  if (!chair.credit) return null
+  return chair.credit_url ? (
+    <a href={chair.credit_url} target="_blank" rel="noopener noreferrer"
+      className={`block font-mono text-[10px] text-muted opacity-60 truncate underline decoration-dotted ${className}`}>
+      {chair.credit}
+    </a>
+  ) : (
+    <p className={`font-mono text-[10px] text-muted opacity-60 truncate ${className}`}>{chair.credit}</p>
   )
 }

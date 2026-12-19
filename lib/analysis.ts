@@ -1,8 +1,9 @@
-import {
-  CHAIR_TYPES, LIKELY_OWNERS, ERAS, SCI_NAMES,
-} from './types'
+import sharp from 'sharp'
+import { clipEmbedding, CLIP_DIMS } from './clip'
+import { dinoEmbedding } from './dino'
+import { isolateChair } from './background'
 
-/** Simple hash from a byte array (first 2000 bytes) */
+/** FNV-1a hash of a byte array (first 2000 bytes) */
 export function hashBytes(bytes: Uint8Array): number {
   let h = 2166136261
   const limit = Math.min(bytes.length, 2000)
@@ -13,38 +14,94 @@ export function hashBytes(bytes: Uint8Array): number {
   return h
 }
 
-/** Generate a 128-dim color histogram embedding from raw image bytes.
- *  32 bins each for R, G, B channels + 32 luminance bins.
- *  This is the MVP similarity approach — upgrade to CLIP later.
- */
-export function colorHistogram(bytes: Uint8Array): number[] {
-  const BINS = 32
-  const r = new Float32Array(BINS)
-  const g = new Float32Array(BINS)
-  const b = new Float32Array(BINS)
-  const l = new Float32Array(BINS)
-  let count = 0
+export class InvalidImageError extends Error {}
 
-  // Sample every 4th pixel group
-  for (let i = 0; i + 2 < bytes.length; i += 4) {
-    const rv = bytes[i]
-    const gv = bytes[i + 1]
-    const bv = bytes[i + 2]
-    r[Math.floor(rv * BINS / 256)]++
-    g[Math.floor(gv * BINS / 256)]++
-    b[Math.floor(bv * BINS / 256)]++
-    const lv = Math.round(0.299 * rv + 0.587 * gv + 0.114 * bv)
-    l[Math.floor(lv * BINS / 256)]++
-    count++
+/** Bump when the steps that produce embeddings change, so old and new
+ *  embeddings are never compared. Stored per chair in `embed_version`.
+ *  1: CLIP + DINOv2 of the whole photo. 2: of the chair, background removed. */
+export const EMBED_VERSION = 2
+
+const ALLOWED_FORMATS = new Set(['jpeg', 'png', 'webp', 'gif', 'avif', 'tiff'])
+
+export interface ProcessedImage {
+  /** Re-encoded JPEG, max 1024px, with all metadata (EXIF, GPS) removed */
+  jpeg: Buffer
+  /** CLIP image embedding (512 numbers, length 1), of the chair with the
+   *  background removed */
+  embedding: number[]
+  /** DINOv2 image embedding (384 numbers, length 1), used with CLIP for matching */
+  dino: number[]
+  hash: number
+}
+
+/** Decode, validate and normalise an uploaded image.
+ *  Throws InvalidImageError if the bytes are not a supported image. */
+export async function processImage(input: Buffer): Promise<ProcessedImage> {
+  let format: string | undefined
+  try {
+    format = (await sharp(input).metadata()).format
+  } catch {
+    throw new InvalidImageError('That file is not a readable image.')
+  }
+  if (!format || !ALLOWED_FORMATS.has(format)) {
+    throw new InvalidImageError('Unsupported image format. Use JPG, PNG or WEBP.')
   }
 
-  if (count === 0) return new Array(128).fill(0)
+  // rotate() applies the EXIF orientation before metadata is dropped
+  const base = sharp(input, { limitInputPixels: 50_000_000 }).rotate()
 
-  const out: number[] = []
-  for (const arr of [r, g, b, l]) {
-    for (let i = 0; i < BINS; i++) out.push(arr[i] / count)
+  const [jpeg, decoded] = await Promise.all([
+    base.clone()
+      .resize(1024, 1024, { fit: 'inside', withoutEnlargement: true })
+      .jpeg({ quality: 82 })
+      .toBuffer(),
+    // Up to 640px for background removal. Transparent areas become white so
+    // PNG cut-outs look like product photos.
+    base.clone()
+      .resize(640, 640, { fit: 'inside', withoutEnlargement: true })
+      .flatten({ background: '#ffffff' })
+      .toColourspace('srgb')
+      .raw()
+      .toBuffer({ resolveWithObject: true }),
+  ])
+
+  // Match on the chair, not on the grass or wall behind it
+  const chair = await isolateChair(decoded.data, decoded.info.width, decoded.info.height)
+
+  // White square around it at 224px, the size CLIP and DINOv2 look at. Square
+  // so their centre crop doesn't cut off the top and bottom of a tall chair.
+  const side = Math.max(chair.width, chair.height)
+  // (two steps: sharp would otherwise resize before extending)
+  const square = await sharp(chair.rgb, { raw: { width: chair.width, height: chair.height, channels: 3 } })
+    .extend({
+      top: Math.floor((side - chair.height) / 2),
+      bottom: Math.ceil((side - chair.height) / 2),
+      left: Math.floor((side - chair.width) / 2),
+      right: Math.ceil((side - chair.width) / 2),
+      background: '#ffffff',
+    })
+    .raw()
+    .toBuffer()
+  const small = await sharp(square, { raw: { width: side, height: side, channels: 3 } })
+    .resize(224, 224)
+    .raw()
+    .toBuffer()
+
+  const rgb = new Uint8Array(small)
+  const embedding = await clipEmbedding(rgb, 224, 224)
+  const dino = await dinoEmbedding(rgb, 224, 224)
+  return { jpeg, embedding, dino, hash: hashBytes(rgb) }
+}
+
+/** Parse a stored embedding; returns null if missing or malformed */
+export function parseEmbedding(raw: unknown, dims: number = CLIP_DIMS): number[] | null {
+  let v: unknown = raw
+  if (typeof raw === 'string') {
+    try { v = JSON.parse(raw) } catch { return null }
   }
-  return out
+  if (!Array.isArray(v) || v.length !== dims) return null
+  if (!v.every(x => typeof x === 'number' && Number.isFinite(x))) return null
+  return v as number[]
 }
 
 export function cosine(a: number[], b: number[]): number {
@@ -56,30 +113,4 @@ export function cosine(a: number[], b: number[]): number {
     nb  += b[i] * b[i]
   }
   return na === 0 || nb === 0 ? 0 : dot / (Math.sqrt(na) * Math.sqrt(nb))
-}
-
-export interface ChairAnalysis {
-  chair_type: string
-  rarity_score: number
-  structural_score: number
-  emotional_score: number
-  student_prob: number
-  era: string
-  scientific_name: string
-  likely_owner: string
-}
-
-/** Deterministic "analysis" seeded from the image hash */
-export function analyzeFromHash(hash: number): ChairAnalysis {
-  const s = Math.abs(hash)
-  return {
-    chair_type:       CHAIR_TYPES[s % CHAIR_TYPES.length],
-    rarity_score:     20 + (s % 79),
-    structural_score: 30 + ((s >> 4) % 64),
-    emotional_score:  10 + ((s >> 8) % 84),
-    student_prob:     25 + ((s >> 12) % 69),
-    era:              ERAS[s % ERAS.length],
-    scientific_name:  SCI_NAMES[s % SCI_NAMES.length],
-    likely_owner:     LIKELY_OWNERS[(s >> 3) % LIKELY_OWNERS.length],
-  }
 }
