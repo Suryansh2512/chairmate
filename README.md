@@ -145,9 +145,9 @@ Chair Found" instead of "Match Found". The very same photo uploaded twice is nev
 as a match.
 
 ### Starter chairs
-`data/starter-chairs.json` holds 56 photos of common chairs (office, mesh, folding,
-monobloc, rocking, Adirondack, Windsor, wingback, bar stool, bean bag, barber, throne and
-more) from Wikimedia Commons, all public domain or Creative Commons, with their
+`data/starter-chairs.json` holds 77 photos of common chairs (office, mesh, gaming, folding,
+monobloc, plastic, wicker, rattan, papasan, bentwood café, metal garden, rocking, Adirondack,
+Windsor, wingback, bar stool, bean bag, barber, throne and more) from Wikimedia Commons, all public domain or Creative Commons, with their
 embeddings and reports worked out. `npm run seed` loads them. They are marked `is_seed`,
 always take part in matching, link to their photo credit, and are listed on `/credits`.
 Images are hotlinked from upload.wikimedia.org. Their countries were picked at random.
