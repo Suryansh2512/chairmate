@@ -1,7 +1,7 @@
 import { Html, Head, Main, NextScript } from 'next/document'
 
 // Link previews (LinkedIn, X, WhatsApp, Slack) need absolute URLs
-const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://chairmate-srynshmsr.vercel.app').replace(/\/$/, '')
+const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://chairmate.vercel.app').replace(/\/$/, '')
 const TITLE = 'ChairMate — Find Your Seated Soulmate'
 const DESCRIPTION = 'Upload a photo of your chair. AI finds its closest match somewhere on Earth and writes it an official chair report.'
 
