@@ -168,6 +168,11 @@ whichever answer it is closest to.
 
 - **Chair type, era, likely owner:** the closest description wins. The scientific name
   belongs to the chair type.
+- **Chair type, second opinion:** the starter chairs have hand-checked types. When one
+  of them is a close match (raw similarity 0.45 or more), the new chair takes its type
+  instead. On the 77 starter chairs (each tested against the other 76) that gets 48
+  types exactly right, against 40 from the descriptions alone. CLIP ViT-B/32 is not
+  very good at naming chair kinds from words, so expect some wrong types either way.
 - **Student probability, structural integrity, emotional resilience, rarity:** each is
   a tug of war between two descriptions (student setting vs not, sturdy vs broken, worn
   vs new, ordinary vs unusual), shown as 1–99.

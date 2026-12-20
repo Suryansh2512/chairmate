@@ -22,6 +22,11 @@ export const config = {
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024
 // Raw CLIP similarity above this means the very same photo (re-encoded at most)
 const SAME_PHOTO = 0.995
+// Starter chairs have hand-checked types. When one is at least this close
+// (raw blended similarity), the new chair takes its type: on the 77 starter
+// chairs, leave-one-out, that got 48 types exactly right against 40 for
+// CLIP's guess from the type descriptions alone.
+const SEED_TYPE_MIN = 0.45
 
 // Columns returned to the browser. The embedding is not sent back.
 const PUBLIC_COLUMNS =
@@ -84,6 +89,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const candidates = [...(recent.data ?? []), ...(seeds.data ?? [])]
 
     const query = matchFeatures(embedding, dino)
+    const seedIds = new Set((seeds.data ?? []).map(r => r.id))
     const matches: MatchedChair[] = []
     for (const row of candidates as unknown as Record<string, unknown>[]) {
       const emb = parseEmbedding(row.embedding)
@@ -102,7 +108,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const top5 = matches.slice(0, 5).map(m => ({ ...m, similarity: matchScore(m.similarity) }))
 
     // --- Chair report, read from the photo by CLIP ----------------------
+    // (the type comes from a close starter chair when there is one)
     const analysis = buildReport(embedding)
+    const nearSeed = matches.find(m => seedIds.has(m.id))
+    if (nearSeed && nearSeed.similarity >= SEED_TYPE_MIN) {
+      analysis.chair_type = nearSeed.chair_type
+      analysis.scientific_name = nearSeed.scientific_name
+    }
 
     // --- Upload image to Supabase Storage --------------------------------
     const fileName = `${uuidv4()}.jpg`
