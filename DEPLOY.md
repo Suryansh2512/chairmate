@@ -68,6 +68,8 @@ git push -u origin main
    |---|---|
    | `NEXT_PUBLIC_SUPABASE_URL` | Your project URL |
    | `SUPABASE_SERVICE_ROLE_KEY` | Your service role key |
+   | `NEXT_PUBLIC_SITE_URL` | Your public address, e.g. `https://chairmate.vercel.app` (for link previews) |
+   | `RATE_LIMIT_SECRET` | Optional. Any long random string, used to hash IPs. Falls back to the service role key |
 
 4. Click **Deploy**. Takes ~2 min. You'll get a URL like `chairmate.vercel.app`.
 
@@ -254,6 +256,10 @@ Once you have traction, in priority order:
 | Match screen shows demo result | API working in fallback mode — check Vercel function logs |
 | Build fails on Vercel | Check all 3 env vars are set before deploying |
 | Images don't load | Add your Supabase domain to next.config.js `remotePatterns` |
+| Every upload fails after a quiet week | Supabase free project paused. Restore it in the Supabase dashboard |
+| "That is not a chair" on a real chair | The chair should fill most of the photo. See "Safety checks" in README |
+| "The chair network needs a breather" | 20 uploads per hour per IP. Wait, or raise `UPLOAD_LIMIT` in `lib/rateLimit.ts` |
+| Link preview shows the wrong site | Set `NEXT_PUBLIC_SITE_URL` and redeploy |
 
 Check Vercel logs at: vercel.com → your project → Functions tab → click `/api/upload`
 

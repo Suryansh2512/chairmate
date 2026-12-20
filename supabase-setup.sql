@@ -60,6 +60,46 @@ DROP POLICY IF EXISTS "service can write" ON chairs;
 -- picsum.photos pictures (not chairs). Remove them with:
 --   DELETE FROM chairs WHERE image_url LIKE 'https://picsum.photos/%';
 
+-- 5. Upload rate limit (used by pages/api/upload.ts, lib/rateLimit.ts)
+-- Upload rate limit: one row per upload attempt, keyed by a hash of the
+-- visitor's IP (the IP itself is never stored). Only the server (service
+-- role) can touch it: RLS is on with no policies, and the function is not
+-- callable by anon or signed-in users.
+create table if not exists public.upload_attempts (
+  id         bigserial primary key,
+  ip_hash    text        not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists upload_attempts_ip_time on public.upload_attempts (ip_hash, created_at);
+alter table public.upload_attempts enable row level security;
+
+-- Records an attempt and returns true when the visitor is still under the
+-- limit; returns false (and records nothing) when they are over it.
+create or replace function public.try_upload_attempt(p_ip_hash text, p_limit int, p_window_seconds int)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  n int;
+begin
+  -- keep the table small: drop attempts older than a day now and then
+  if random() < 0.02 then
+    delete from upload_attempts where created_at < now() - interval '1 day';
+  end if;
+  select count(*) into n from upload_attempts
+    where ip_hash = p_ip_hash and created_at > now() - make_interval(secs => p_window_seconds);
+  if n >= p_limit then
+    return false;
+  end if;
+  insert into upload_attempts (ip_hash) values (p_ip_hash);
+  return true;
+end;
+$$;
+revoke all on function public.try_upload_attempt(text, int, int) from public, anon, authenticated;
+grant execute on function public.try_upload_attempt(text, int, int) to service_role;
+
 -- ================================================================
 -- STORAGE: Do this in Supabase Dashboard > Storage
 -- ================================================================

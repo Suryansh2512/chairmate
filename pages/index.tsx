@@ -193,6 +193,7 @@ export default function Home() {
                 'Blurry photos accepted. Life is blurry.',
                 'Do not photograph a chair you do not own.',
                 'No gaming chairs with 6+ adjustment levers.',
+                'Your photo joins the public registry. Keep people out of it.',
               ].map(r => (
                 <p key={r} className="font-mono text-xs text-muted opacity-60 flex gap-2">
                   <span>—</span><span>{r}</span>

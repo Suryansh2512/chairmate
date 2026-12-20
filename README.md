@@ -187,6 +187,28 @@ Structural integrity was not tested on broken chairs (no labelled photos).
 After editing any description, run `npm run text-embeddings`. The server refuses to
 build a report if a description has no stored embedding.
 
+### Safety checks
+Every upload is checked before it is stored (`lib/moderation.ts`). A photo that fails
+is never saved.
+
+- **Nudity:** a small NSFW image model, [AdamCodd/vit-base-nsfw-detector](https://huggingface.co/AdamCodd/vit-base-nsfw-detector)
+  (Apache-2.0, about 89 MB quantized, pinned to one revision). Blocked at 0.8 or more.
+- **Gore and hate symbols:** CLIP compares the whole photo with a few descriptions
+  (`MODERATION_DEFS` in `lib/reportPrompts.ts`). Blocked when they win half the score.
+- **Not a chair:** CLIP compares "a chair" descriptions with "a selfie", "a dog",
+  "a screenshot" and so on. Blocked when the non-chair side clearly wins.
+
+Test results: 196 of 200 ImageNet chair photos and all 124 clean chair photos passed.
+86 of 99 non-chair photos were blocked. Both nude test photos were blocked. It is not
+perfect: a chair photo that is mostly a person or a room can be rejected, and some
+non-chairs get through.
+
+### Upload limit
+20 uploads per hour per IP address (`lib/rateLimit.ts`). The IP is stored only as a
+keyed hash, in the `upload_attempts` table, through the `try_upload_attempt()` function
+in `supabase-setup.sql`. If that function is missing or fails, uploads are allowed, so a
+database hiccup never blocks the app.
+
 ### pgvector
 The matching loop runs in JavaScript and only looks at the newest 500 chairs. For more
 than that, use the commented pgvector section at the bottom of `supabase-setup.sql`.
@@ -271,6 +293,17 @@ npm start
 ```
 
 Set environment variables in your deployment platform's dashboard.
+
+Things to know on Vercel:
+- `vercel.json` runs the functions in `syd1` (Sydney), next to the Supabase database.
+  Change it if your database is somewhere else.
+- The upload function loads four models and uses about 1.2 GB of memory. The first
+  upload after a quiet spell takes about 12 seconds while the models load; after that
+  it is under a second.
+- Set `NEXT_PUBLIC_SITE_URL` to your public address so link previews (LinkedIn,
+  WhatsApp, X) point at the right `og.png`.
+- Supabase free projects pause after about a week with no traffic. Open the Supabase
+  dashboard and restore it if uploads start failing after a quiet week.
 
 ---
 

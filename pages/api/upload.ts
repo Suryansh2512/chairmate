@@ -7,6 +7,8 @@ import {
 import { chairSimilarity, matchFeatures, matchScore } from '../../lib/matchSpace'
 import { DINO_DIMS } from '../../lib/dino'
 import { buildReport } from '../../lib/report'
+import { allowUpload, UPLOAD_LIMIT } from '../../lib/rateLimit'
+import { moderate } from '../../lib/moderation'
 import { COUNTRIES, pickConnectionMsg, compatNarrative, MatchedChair } from '../../lib/types'
 
 // The browser shrinks photos before sending them (see pages/index.tsx), so a
@@ -37,6 +39,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method !== 'POST') return res.status(405).end()
 
   try {
+    const sb = supabaseAdmin()
+
+    // --- One visitor gets UPLOAD_LIMIT uploads an hour ------------------
+    if (!(await allowUpload(sb, req))) {
+      return res.status(429).json({
+        error: `The chair network needs a breather. You can upload ${UPLOAD_LIMIT} chairs an hour; try again a bit later.`,
+      })
+    }
+
     const { imageBase64, country: countryName } = (req.body ?? {}) as {
       imageBase64?: unknown
       country?: unknown
@@ -57,14 +68,24 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     // --- Validate, strip metadata, embed --------------------------------
-    const { jpeg, embedding, dino, hash } = await processImage(imgBuffer)
+    const { jpeg, embedding, dino, photoClip, nsfw, hash } = await processImage(imgBuffer)
+
+    // --- Only chairs, and nothing unfit for a public gallery -------------
+    // Rejected photos are never stored.
+    const verdict = moderate(photoClip, nsfw)
+    if (verdict === 'unsafe') {
+      return res.status(422).json({ error: 'This photo can\'t be added to the chair registry. Please upload a chair.' })
+    }
+    if (verdict === 'not_chair') {
+      return res.status(422).json({
+        error: 'Our analysts looked very closely. That is not a chair. Please upload a photo of a chair, with the chair filling most of the picture.',
+      })
+    }
 
     // --- Resolve country ------------------------------------------------
     const countryObj =
       COUNTRIES.find(c => c.name === countryName) ??
       COUNTRIES[Math.abs(hash) % COUNTRIES.length]
-
-    const sb = supabaseAdmin()
 
     // --- Find similar chairs (CLIP + DINOv2 embeddings, compared in JS) ---
     // Only chairs embedded the same way can be compared. Rows from older

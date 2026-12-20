@@ -53,7 +53,7 @@ export default function UploadZone({ onFile }: Props) {
         <p className="font-mono text-sm text-muted mb-1">
           {dragging ? 'Release to submit your chair' : 'Drop your chair here'}
         </p>
-        <p className="font-mono text-xs text-muted opacity-50">or click to browse</p>
+        <p className="font-mono text-xs text-muted opacity-50">or tap to choose a photo</p>
       </div>
 
       <p className="font-mono text-xs text-muted opacity-30">JPG · PNG · WEBP</p>

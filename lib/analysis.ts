@@ -2,6 +2,7 @@ import sharp from 'sharp'
 import { clipEmbedding, CLIP_DIMS } from './clip'
 import { dinoEmbedding } from './dino'
 import { isolateChair } from './background'
+import { nsfwProbability } from './nsfw'
 
 /** FNV-1a hash of a byte array (first 2000 bytes) */
 export function hashBytes(bytes: Uint8Array): number {
@@ -31,6 +32,10 @@ export interface ProcessedImage {
   embedding: number[]
   /** DINOv2 image embedding (384 numbers, length 1), used with CLIP for matching */
   dino: number[]
+  /** CLIP embedding of the whole photo, background included (moderation) */
+  photoClip: number[]
+  /** Probability the photo is sexual / not safe for work (lib/nsfw.ts) */
+  nsfw: number
   hash: number
 }
 
@@ -66,6 +71,23 @@ export async function processImage(input: Buffer): Promise<ProcessedImage> {
   ])
 
   // Match on the chair, not on the grass or wall behind it
+  // Moderation looks at the whole photo: what else is in it matters there
+  const { width: w0, height: h0 } = decoded.info
+  const nsfw = await nsfwProbability(new Uint8Array(decoded.data), w0, h0)
+  const photoSide = Math.max(w0, h0)
+  const photoSmall = await sharp(decoded.data, { raw: { width: w0, height: h0, channels: 3 } })
+    .extend({
+      top: Math.floor((photoSide - h0) / 2),
+      bottom: Math.ceil((photoSide - h0) / 2),
+      left: Math.floor((photoSide - w0) / 2),
+      right: Math.ceil((photoSide - w0) / 2),
+      background: '#ffffff',
+    })
+    .raw()
+    .toBuffer()
+    .then(sq => sharp(sq, { raw: { width: photoSide, height: photoSide, channels: 3 } }).resize(224, 224).raw().toBuffer())
+  const photoClip = await clipEmbedding(new Uint8Array(photoSmall), 224, 224)
+
   const chair = await isolateChair(decoded.data, decoded.info.width, decoded.info.height)
 
   // White square around it at 224px, the size CLIP and DINOv2 look at. Square
@@ -90,7 +112,7 @@ export async function processImage(input: Buffer): Promise<ProcessedImage> {
   const rgb = new Uint8Array(small)
   const embedding = await clipEmbedding(rgb, 224, 224)
   const dino = await dinoEmbedding(rgb, 224, 224)
-  return { jpeg, embedding, dino, hash: hashBytes(rgb) }
+  return { jpeg, embedding, dino, photoClip, nsfw, hash: hashBytes(rgb) }
 }
 
 /** Parse a stored embedding; returns null if missing or malformed */

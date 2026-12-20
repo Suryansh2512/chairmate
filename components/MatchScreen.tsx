@@ -174,7 +174,13 @@ export default function MatchScreen({ chair, matches, compatibility, narrative, 
           </div>
         )}
 
-        <button onClick={onReset} className="btn-dark w-full mt-8 py-4 rounded-lg font-mono text-sm tracking-wide">
+        <ShareButton
+          text={top
+            ? `My chair is a ${chair.chair_type} and it matched a chair from ${top.country_flag} ${top.country} (${compatibility}% compatible). Find your chair's soulmate:`
+            : `My chair is a ${chair.chair_type}. Find your chair's soulmate:`}
+        />
+
+        <button onClick={onReset} className="btn-dark w-full mt-3 py-4 rounded-lg font-mono text-sm tracking-wide">
           Upload Another Chair
         </button>
         <p className="font-mono text-xs text-muted text-center mt-3 opacity-40">
@@ -195,5 +201,27 @@ function PhotoCredit({ chair, className = '' }: { chair: { credit?: string | nul
     </a>
   ) : (
     <p className={`font-mono text-[10px] text-muted opacity-60 truncate ${className}`}>{chair.credit}</p>
+  )
+}
+
+/** Share the result (phone share sheet), or copy it when sharing isn't available */
+function ShareButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false)
+  async function share() {
+    const url = window.location.origin
+    if (navigator.share) {
+      try { await navigator.share({ title: 'ChairMate', text, url }); return } catch { /* closed or blocked: fall back to copying */ }
+    }
+    try {
+      await navigator.clipboard.writeText(`${text} ${url}`)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2500)
+    } catch { /* clipboard blocked: nothing more we can do */ }
+  }
+  return (
+    <button onClick={share}
+      className="w-full mt-8 py-4 rounded-lg font-mono text-sm tracking-wide border border-charcoal/30 hover:bg-charcoal/5 transition-colors">
+      {copied ? 'Copied. Paste it anywhere.' : 'Share Your Match'}
+    </button>
   )
 }

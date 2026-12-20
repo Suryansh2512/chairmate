@@ -16,6 +16,7 @@ export default function LoadingScreen({ preview }: Props) {
   const [msgIdx,    setMsgIdx]    = useState(0)
   const [doneSteps, setDoneSteps] = useState<number[]>([])
   const [dots,      setDots]      = useState('')
+  const [slow,      setSlow]      = useState(false)
 
   useEffect(() => {
     const mi = setInterval(() => setMsgIdx(i => (i + 1) % LOADING_MSGS.length), 1700)
@@ -24,6 +25,8 @@ export default function LoadingScreen({ preview }: Props) {
     const timers = STEP_DELAYS.map((delay, idx) =>
       setTimeout(() => setDoneSteps(s => [...s, idx]), delay)
     )
+    // The first upload after a quiet spell loads the AI models (8-10 s)
+    timers.push(setTimeout(() => setSlow(true), 6000))
 
     return () => {
       clearInterval(mi)
@@ -88,6 +91,12 @@ export default function LoadingScreen({ preview }: Props) {
             )
           })}
         </div>
+
+        {slow && (
+          <p className="font-mono text-xs text-muted text-center mt-8 msg-in">
+            Waking up the chair network. The first chair after a quiet spell takes a few extra seconds.
+          </p>
+        )}
 
         <p className="font-mono text-xs text-muted text-center mt-10 opacity-40 italic">
           The algorithm takes this very seriously.

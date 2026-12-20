@@ -139,6 +139,29 @@ export const SCALE_DEFS = {
   },
 } satisfies Record<string, ScaleDef>
 
+/**
+ * Upload check (lib/moderation.ts), on CLIP of the whole photo. Sexual
+ * content is left to a dedicated model (lib/nsfw.ts); CLIP only looks for
+ * gore and hate symbols. Sofas, benches, beds and tables are left out of
+ * `other` on purpose: they look too much like chairs, and with them in,
+ * the check turned away real armchairs and stools.
+ */
+export const MODERATION_DEFS = {
+  chair: [
+    'a chair', 'an office chair', 'a plastic chair', 'a wooden chair', 'an armchair',
+    'a metal chair', 'a wicker chair', 'a stool', 'a gaming chair', 'a bean bag chair',
+    'a folding chair', 'a person sitting on a chair', 'a broken chair',
+    'a throne', 'a rocking chair', 'a barber chair', 'a bar stool',
+    'an upholstered armchair', 'a lounge chair', 'a recliner chair',
+  ],
+  other: [
+    'a selfie', 'a portrait of a person', 'a group of people', 'a dog', 'a cat', 'a bird',
+    'a plate of food', 'a car', 'a building', 'a landscape', 'a screenshot of a phone screen',
+    'a document with text', 'a meme', 'a laptop', 'a toy', 'a plant',
+  ],
+  violent: ['a gory bloody injury', 'graphic violence', 'a dead body', 'a nazi swastika'],
+}
+
 /** Every prompt is sent to CLIP as "a photo of ..." */
 export const promptText = (p: string) => `a photo of ${p}`
 
@@ -146,5 +169,6 @@ export function allPrompts(): string[] {
   const s = new Set<string>()
   for (const d of [...CHAIR_TYPE_DEFS, ...ERA_DEFS, ...OWNER_DEFS]) d.prompts.forEach(p => s.add(p))
   for (const d of Object.values(SCALE_DEFS)) [...d.high, ...d.low].forEach(p => s.add(p))
+  for (const g of Object.values(MODERATION_DEFS)) g.forEach(p => s.add(p))
   return Array.from(s)
 }
