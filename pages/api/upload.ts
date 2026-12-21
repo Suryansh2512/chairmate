@@ -28,6 +28,13 @@ const MAX_IMAGE_BYTES = 3 * 1024 * 1024
 // chairs, leave-one-out, that got 48 types exactly right against 40 for
 // CLIP's guess from the type descriptions alone.
 const SEED_TYPE_MIN = 0.45
+// Starter photos make way for real chairs. When a new upload is at least
+// this close (raw blended similarity, a 69% match on screen) to an active
+// starter photo, the closest one is hidden: kept in the table with
+// retired_at set, left out of matching, the gallery and the stats. On the
+// starter photos themselves, 72% of pairs this close share a chair type.
+// Starters for chair types nobody has uploaded yet stay.
+const RETIRE_SEED_MIN = 0.6
 
 // Columns returned to the browser. The embedding is not sent back.
 const PUBLIC_COLUMNS =
@@ -106,6 +113,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       sb.from('chairs')
         .select(`${PUBLIC_COLUMNS},embedding,dino_embedding`)
         .eq('is_seed', true)
+        .is('retired_at', null)
         .eq('embed_version', EMBED_VERSION)
         .limit(1000),
     ])
@@ -124,7 +132,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     // The same photo uploaded before is left out: it is not a match, it is the
     // same chair. A photo someone else uploaded twice is listed once.
-    const { ranked: matches, top } = rankMatches(embedding, dino, usable, 5)
+    const { ranked: matches, top, repeats } = rankMatches(embedding, dino, usable, 5)
     // similarity goes out as a 0..1 match score, not the raw value
     const top5 = top.map(m => ({ ...m, similarity: matchScore(m.similarity) }))
 
@@ -177,6 +185,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (dbErr || !inserted) throw new Error(`DB insert: ${dbErr?.message ?? 'no row returned'}`)
     const chair = inserted as unknown as Omit<MatchedChair, 'similarity'>
+
+    // --- Retire the starter photo this chair replaces ---------------------
+    // Not for a photo that is already in the registry: uploading one picture
+    // again and again must not empty out a chair type. A failure here only
+    // gets logged; the upload itself worked.
+    if (repeats === 0 && nearSeed && nearSeed.similarity >= RETIRE_SEED_MIN) {
+      const { error: retireErr } = await sb
+        .from('chairs')
+        .update({ retired_at: new Date().toISOString(), retired_by: chair.id })
+        .eq('id', nearSeed.id)
+        .eq('is_seed', true)
+        .is('retired_at', null)
+      if (retireErr) console.error('[upload] retire starter photo:', retireErr.message)
+    }
 
     const compatibility = top5.length > 0 ? Math.round(top5[0].similarity * 100) : 0
 

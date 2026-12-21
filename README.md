@@ -149,9 +149,19 @@ as a match.
 monobloc, plastic, wicker, rattan, papasan, bentwood café, metal garden, rocking, Adirondack,
 Windsor, wingback, bar stool, bean bag, barber, throne and more) from Wikimedia Commons, all public domain or Creative Commons, with their
 embeddings and reports worked out. `npm run seed` loads them. They are marked `is_seed`,
-always take part in matching, link to their photo credit, and are listed on `/credits`.
-Images are hotlinked from upload.wikimedia.org. Their countries were picked at random.
-Remove them with `delete from chairs where is_seed;`.
+take part in matching until they are retired, link to their photo credit, and are listed
+on `/credits`. Images are hotlinked from upload.wikimedia.org. Their countries were picked
+at random. Remove them all with `delete from chairs where is_seed;`.
+
+**Real uploads replace them, one at a time.** When a new upload is a 69% match or better
+(raw similarity 0.60, `RETIRE_SEED_MIN` in `pages/api/upload.ts`) with an active starter
+photo, the closest one gets `retired_at` and `retired_by` set. It then stays out of
+matching, the gallery and the stats, but the row is kept and still credited. A photo that
+is already in the registry retires nothing, so uploading one picture many times cannot empty
+a chair type. Starters for chair types nobody uploads stay. To bring one back:
+`update chairs set retired_at = null, retired_by = null where id = '...';`
+If you delete an upload, bring back what it replaced with
+`update chairs set retired_at = null, retired_by = null where retired_by = '<upload id>';`
 
 **Existing rows:** each chair stores `embed_version`, and matching only compares chairs
 embedded the current way (`EMBED_VERSION` in `lib/analysis.ts`). Chairs saved by older

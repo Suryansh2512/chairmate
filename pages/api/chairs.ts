@@ -12,6 +12,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { data, error } = await sb
       .from('chairs')
       .select('id,image_url,country,country_flag,chair_type,rarity_score,uploaded_at,credit,credit_url,owner_name')
+      // Starter photos that real uploads replaced (RETIRE_SEED_MIN in upload.ts) stay out
+      .or('is_seed.eq.false,retired_at.is.null')
       .order('uploaded_at', { ascending: false })
       .range(offset, offset + limit - 1)
 

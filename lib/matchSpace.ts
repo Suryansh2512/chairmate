@@ -99,13 +99,14 @@ export type Ranked<T> = T & { similarity: number }
 /** Rank stored chairs against a new photo.
  *  - Rows that are the new photo itself (uploaded before) are left out.
  *  - `ranked` is every other row, best first, with the raw blended similarity.
- *  - `top` is the best `limit` rows with repeat uploads of one photo shown once. */
+ *  - `top` is the best `limit` rows with repeat uploads of one photo shown once.
+ *  - `repeats` is how many rows were left out as the same photo. */
 export function rankMatches<T>(
   clip: number[], dino: number[], candidates: Candidate<T>[], limit = 5,
-): { ranked: Ranked<T>[]; top: Ranked<T>[] } {
+): { ranked: Ranked<T>[]; top: Ranked<T>[]; repeats: number } {
   const query = matchFeatures(clip, dino)
-  const scored = candidates
-    .filter(c => !samePhoto(clip, dino, c.clip, c.dino))
+  const fresh = candidates.filter(c => !samePhoto(clip, dino, c.clip, c.dino))
+  const scored = fresh
     .map(c => ({ c, similarity: chairSimilarity(query, matchFeatures(c.clip, c.dino)) }))
     .sort((a, b) => b.similarity - a.similarity)
   const kept: typeof scored = []
@@ -114,5 +115,5 @@ export function rankMatches<T>(
     if (!kept.some(k => samePhoto(k.c.clip, k.c.dino, s.c.clip, s.c.dino))) kept.push(s)
   }
   const out = (s: (typeof scored)[number]): Ranked<T> => ({ ...s.c.row, similarity: s.similarity })
-  return { ranked: scored.map(out), top: kept.map(out) }
+  return { ranked: scored.map(out), top: kept.map(out), repeats: candidates.length - fresh.length }
 }

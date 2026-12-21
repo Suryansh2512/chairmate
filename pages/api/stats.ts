@@ -5,9 +5,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method !== 'GET') return res.status(405).end()
   try {
     const sb = supabaseAdmin()
-    const { count, error: countErr } = await sb.from('chairs').select('*', { count: 'exact', head: true })
+    // Starter photos that real uploads have replaced are not counted
+    const ACTIVE = 'is_seed.eq.false,retired_at.is.null'
+    const { count, error: countErr } = await sb.from('chairs').select('*', { count: 'exact', head: true }).or(ACTIVE)
     if (countErr) throw new Error(`DB count: ${countErr.message}`)
-    const { data: byCountry, error: listErr } = await sb.from('chairs').select('country,country_flag,chair_type')
+    const { data: byCountry, error: listErr } = await sb.from('chairs').select('country,country_flag,chair_type').or(ACTIVE)
     if (listErr) throw new Error(`DB select: ${listErr.message}`)
 
     const map: Record<string, { count: number; flag: string }> = {}

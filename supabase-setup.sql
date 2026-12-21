@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS chairs (
   credit           TEXT,          -- photo credit, for starter photos
   credit_url       TEXT,          -- where the credit links to
   owner_name       TEXT,          -- optional public name the uploader typed
+  retired_at       TIMESTAMPTZ,   -- starter photo hidden because a real upload replaced it
+  retired_by       UUID,          -- the upload that replaced it
   uploaded_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -34,6 +36,8 @@ ALTER TABLE chairs ADD COLUMN IF NOT EXISTS is_seed BOOLEAN NOT NULL DEFAULT fal
 ALTER TABLE chairs ADD COLUMN IF NOT EXISTS credit TEXT;
 ALTER TABLE chairs ADD COLUMN IF NOT EXISTS credit_url TEXT;
 ALTER TABLE chairs ADD COLUMN IF NOT EXISTS owner_name TEXT;
+ALTER TABLE chairs ADD COLUMN IF NOT EXISTS retired_at TIMESTAMPTZ;
+ALTER TABLE chairs ADD COLUMN IF NOT EXISTS retired_by UUID;
 ALTER TABLE chairs DROP CONSTRAINT IF EXISTS owner_name_length;
 ALTER TABLE chairs ADD CONSTRAINT owner_name_length
   CHECK (owner_name IS NULL OR char_length(owner_name) BETWEEN 1 AND 30);
@@ -43,6 +47,7 @@ CREATE INDEX IF NOT EXISTS chairs_uploaded_at_idx ON chairs (uploaded_at DESC);
 CREATE INDEX IF NOT EXISTS chairs_country_idx     ON chairs (country);
 CREATE INDEX IF NOT EXISTS chairs_rarity_idx      ON chairs (rarity_score);
 CREATE INDEX IF NOT EXISTS chairs_is_seed_idx     ON chairs (is_seed) WHERE is_seed;
+CREATE INDEX IF NOT EXISTS chairs_active_seed_idx ON chairs (is_seed) WHERE is_seed AND retired_at IS NULL;
 
 -- 3. RLS
 ALTER TABLE chairs ENABLE ROW LEVEL SECURITY;
