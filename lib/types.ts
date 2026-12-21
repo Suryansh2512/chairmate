@@ -103,6 +103,26 @@ export function rarityLabel(score: number): string {
   return 'Singular. Historic. Irreplaceable.'
 }
 
+// Below this compatibility the result screen adds a note from the analysts.
+// The registry is still small, so most chairs only find distant relatives.
+export const WEAK_MATCH_BELOW = 60
+
+export const WEAK_MATCH_NOTES = [
+  "The registry is still young. Your chair's true soulmate has not signed up yet.",
+  'This is a distant cousin, not a twin. The perfect match is probably still sitting in someone\'s living room.',
+  'Our analysts are certain this is a chair. They are less certain about this match.',
+  'Your chair is ahead of its time. The registry will catch up.',
+  'The algorithm did its best with the chairs it knows. It would like to meet more chairs.',
+  'Close, but no armrest. Your chair deserves better, and better is on its way.',
+]
+
+/** Pick a note for a chair. The same chair always gets the same note. */
+export function weakMatchNote(id: string): string {
+  let h = 0
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0
+  return WEAK_MATCH_NOTES[Math.abs(h) % WEAK_MATCH_NOTES.length]
+}
+
 export function compatNarrative(pct: number): string {
   if (pct >= 95) return 'An almost impossible match. The chairs share a soul.'
   if (pct >= 85) return 'Exceptional chair kinship. Separated at the factory.'

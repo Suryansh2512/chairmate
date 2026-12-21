@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { UploadResponse, rarityLabel } from '../lib/types'
+import { UploadResponse, rarityLabel, weakMatchNote, WEAK_MATCH_BELOW } from '../lib/types'
 
 interface Props extends UploadResponse {
   onReset: () => void
@@ -84,6 +84,18 @@ export default function MatchScreen({ chair, matches, compatibility, narrative, 
                 <div className="bg-white/50 border border-charcoal/10 rounded-lg p-4 text-center font-mono text-xs leading-relaxed mb-5">
                   {connection_msg}
                 </div>
+
+                {compatibility < WEAK_MATCH_BELOW && (
+                  <div role="note" className="border border-dashed border-charcoal/25 rounded-lg p-4 mb-5 font-mono text-xs leading-relaxed">
+                    <p className="tracking-[.2em] text-muted uppercase mb-2">A note from the analysts</p>
+                    <p className="text-charcoal mb-2">{weakMatchNote(chair.id)}</p>
+                    <p className="text-muted">
+                      The match above is the closest chair in the registry today. ChairMate is new and the
+                      registry is still small, so matches get closer as more people upload their chairs.
+                      Share yours and recruit some chairs.
+                    </p>
+                  </div>
+                )}
               </>
             ) : (
               <div className="border border-charcoal/10 rounded-lg p-8 text-center mb-5">
