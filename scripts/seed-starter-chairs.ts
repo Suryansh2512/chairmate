@@ -2,7 +2,7 @@
  * Load the starter chairs from data/starter-chairs.json into the database.
  *
  * A new registry is empty, so the first visitors would have nothing to match
- * with. These are 82 free-licensed Wikimedia Commons photos of common kinds of
+ * with. These are 88 free-licensed Wikimedia Commons photos of common kinds of
  * chair, with their embeddings and reports already worked out. They are
  * marked is_seed, show a photo credit, and can be removed with
  *   delete from chairs where is_seed;

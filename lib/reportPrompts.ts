@@ -72,6 +72,8 @@ export const CHAIR_TYPE_DEFS: ChairTypeDef[] = [
     prompts: ['a throne', 'a gilded royal throne'] },
   { label: 'Director\'s Chair (Main Character)', scientific_name: 'Sella directoria protagonista',
     prompts: ['a canvas director\'s chair'] },
+  { label: 'Airport Gate Seating (Delayed Indefinitely)', scientific_name: 'Sedes terminalis perpetua',
+    prompts: ['a row of connected airport gate seats on a metal beam', 'airport waiting area seating with armrests between the seats'] },
 ]
 
 export const ERA_DEFS: LabelDef[] = [

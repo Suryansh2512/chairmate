@@ -87,7 +87,7 @@ git push -u origin main
 
 ## PART 2: SEED IT BEFORE GOING LIVE
 
-Load the 82 starter chairs (real, credited Wikimedia Commons photos) so the first
+Load the 88 starter chairs (real, credited Wikimedia Commons photos) so the first
 visitors get matches. With `.env.local` filled in:
 
 ```bash
