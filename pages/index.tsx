@@ -6,6 +6,7 @@ import LoadingScreen from '../components/LoadingScreen'
 import MatchScreen from '../components/MatchScreen'
 import Gallery from '../components/Gallery'
 import { COUNTRIES, UploadResponse } from '../lib/types'
+import { checkOwnerName, OWNER_NAME_MAX } from '../lib/ownerName'
 
 type Stage = 'landing' | 'loading' | 'result'
 
@@ -44,6 +45,7 @@ export default function Home() {
   const [preview,  setPreview]  = useState('')
   const [result,   setResult]   = useState<UploadResponse | null>(null)
   const [country,  setCountry]  = useState('')
+  const [name,     setName]     = useState('')
   const [error,    setError]    = useState('')
   const uploadRef = useRef<HTMLDivElement>(null)
 
@@ -59,6 +61,8 @@ export default function Home() {
     setError('')
     if (!file.type.startsWith('image/')) return fail('That file is not an image.')
     if (file.size > MAX_FILE_BYTES) return fail('That photo is over 25 MB. Try a smaller one.')
+    const nameCheck = checkOwnerName(name)
+    if (!nameCheck.ok) return fail(nameCheck.error)
 
     let dataUrl: string
     try {
@@ -77,6 +81,7 @@ export default function Home() {
         body: JSON.stringify({
           imageBase64: dataUrl,
           country: country || undefined,
+          name: nameCheck.name ?? undefined,
         }),
       })
       const data = await resp.json().catch(() => null)
@@ -156,6 +161,26 @@ export default function Home() {
               <h2 className="font-serif text-3xl font-black mb-2">Submit Your Chair</h2>
               <p className="font-mono text-xs text-muted leading-relaxed">
                 The algorithm does not take this lightly. Neither should you.
+              </p>
+            </div>
+
+            {/* Optional public name */}
+            <div className="mb-5">
+              <label htmlFor="owner-name" className="font-mono text-xs text-muted block mb-2">Your name (optional)</label>
+              <input
+                id="owner-name"
+                type="text"
+                value={name}
+                onChange={e => setName(e.target.value)}
+                maxLength={OWNER_NAME_MAX}
+                autoComplete="given-name"
+                placeholder="e.g. Priya"
+                aria-describedby="owner-name-hint"
+                className="w-full border border-charcoal/15 rounded-lg px-4 py-3 font-mono text-xs bg-white/60
+                  focus:outline-none focus:border-charcoal/50 text-charcoal placeholder:text-muted/60"
+              />
+              <p id="owner-name-hint" className="font-mono text-xs text-muted opacity-70 mt-1.5">
+                Shown publicly with your chair. A first name or nickname is best.
               </p>
             </div>
 

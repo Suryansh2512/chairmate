@@ -9,6 +9,7 @@ import { DINO_DIMS } from '../../lib/dino'
 import { buildReport } from '../../lib/report'
 import { allowUpload, UPLOAD_LIMIT } from '../../lib/rateLimit'
 import { moderate } from '../../lib/moderation'
+import { checkOwnerName } from '../../lib/ownerName'
 import { COUNTRIES, pickConnectionMsg, compatNarrative, MatchedChair } from '../../lib/types'
 
 // The browser shrinks photos before sending them (see pages/index.tsx), so a
@@ -33,13 +34,18 @@ const SEED_TYPE_MIN = 0.45
 // Columns returned to the browser. The embedding is not sent back.
 const PUBLIC_COLUMNS =
   'id,image_url,country,country_flag,chair_type,rarity_score,structural_score,' +
-  'emotional_score,student_prob,era,scientific_name,likely_owner,uploaded_at,credit,credit_url'
+  'emotional_score,student_prob,era,scientific_name,likely_owner,uploaded_at,credit,credit_url,owner_name'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).end()
 
   try {
     const sb = supabaseAdmin()
+
+    // --- Optional public name. Checked first so a bad name does not use
+    // up one of the visitor's hourly uploads.
+    const nameCheck = checkOwnerName((req.body ?? {}).name)
+    if (!nameCheck.ok) return res.status(422).json({ error: nameCheck.error })
 
     // --- One visitor gets UPLOAD_LIMIT uploads an hour ------------------
     if (!(await allowUpload(sb, req))) {
@@ -170,6 +176,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         era:              analysis.era,
         scientific_name:  analysis.scientific_name,
         likely_owner:     analysis.likely_owner,
+        owner_name:       nameCheck.name,
       })
       .select(PUBLIC_COLUMNS)
       .single()

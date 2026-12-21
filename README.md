@@ -203,6 +203,15 @@ Test results: 196 of 200 ImageNet chair photos and all 124 clean chair photos pa
 perfect: a chair photo that is mostly a person or a room can be rejected, and some
 non-chairs get through.
 
+### Uploader names
+People can type a name when they upload. It is optional and public: it shows on the
+result screen, in the gallery and to anyone whose chair matches theirs. `lib/ownerName.ts`
+checks it on the page and again on the server. Up to 30 characters, letters, spaces and
+`. ' -` only, so no links, numbers, emails or emoji. English swear words are caught by
+[obscenity](https://github.com/jo3-l/obscenity) (MIT), and a short list covers common
+Hindi ones. A few real names that start like a swear word are allowed by hand (Harshit,
+Shital). "Dick" is still blocked.
+
 ### Upload limit
 20 uploads per hour per IP address (`lib/rateLimit.ts`). The IP is stored only as a
 keyed hash, in the `upload_attempts` table, through the `try_upload_attempt()` function

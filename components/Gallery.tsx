@@ -8,6 +8,7 @@ interface GalleryChair {
   country_flag: string
   chair_type: string
   credit?: string | null
+  owner_name?: string | null
 }
 
 interface Stats {
@@ -50,6 +51,11 @@ export default function Gallery() {
                 <p className="font-mono text-xs text-muted text-center mt-1.5 truncate">
                   {c.country_flag} {c.country}
                 </p>
+                {c.owner_name && (
+                  <p className="font-mono text-xs text-charcoal/70 text-center truncate" title={c.owner_name}>
+                    {c.owner_name}
+                  </p>
+                )}
               </div>
             ))}
           </div>

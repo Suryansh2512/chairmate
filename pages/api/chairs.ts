@@ -11,7 +11,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const sb = supabaseAdmin()
     const { data, error } = await sb
       .from('chairs')
-      .select('id,image_url,country,country_flag,chair_type,rarity_score,uploaded_at,credit,credit_url')
+      .select('id,image_url,country,country_flag,chair_type,rarity_score,uploaded_at,credit,credit_url,owner_name')
       .order('uploaded_at', { ascending: false })
       .range(offset, offset + limit - 1)
 

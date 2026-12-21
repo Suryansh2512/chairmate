@@ -16,6 +16,8 @@ export interface ChairRecord {
   credit?: string | null
   /** Link to the photo's Wikimedia Commons page (author, license) */
   credit_url?: string | null
+  /** Optional public name the uploader typed (lib/ownerName.ts checks it) */
+  owner_name?: string | null
 }
 
 export interface UploadResponse {

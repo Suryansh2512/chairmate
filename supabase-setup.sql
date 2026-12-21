@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS chairs (
   is_seed          BOOLEAN NOT NULL DEFAULT false,  -- starter chair, not a real upload
   credit           TEXT,          -- photo credit, for starter photos
   credit_url       TEXT,          -- where the credit links to
+  owner_name       TEXT,          -- optional public name the uploader typed
   uploaded_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -32,6 +33,10 @@ ALTER TABLE chairs ADD COLUMN IF NOT EXISTS embed_version SMALLINT;
 ALTER TABLE chairs ADD COLUMN IF NOT EXISTS is_seed BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE chairs ADD COLUMN IF NOT EXISTS credit TEXT;
 ALTER TABLE chairs ADD COLUMN IF NOT EXISTS credit_url TEXT;
+ALTER TABLE chairs ADD COLUMN IF NOT EXISTS owner_name TEXT;
+ALTER TABLE chairs DROP CONSTRAINT IF EXISTS owner_name_length;
+ALTER TABLE chairs ADD CONSTRAINT owner_name_length
+  CHECK (owner_name IS NULL OR char_length(owner_name) BETWEEN 1 AND 30);
 
 -- 2. Indexes
 CREATE INDEX IF NOT EXISTS chairs_uploaded_at_idx ON chairs (uploaded_at DESC);

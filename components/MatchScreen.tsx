@@ -69,14 +69,16 @@ export default function MatchScreen({ chair, matches, compatibility, narrative, 
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={chair.image_url} alt="Your chair"
                       className="aspect-square w-full object-cover rounded-lg border border-charcoal/10 bg-parchment" />
-                    <p className="font-mono text-xs text-muted text-center mt-1.5">{chair.country_flag} You</p>
+                    <p className="font-mono text-xs text-muted text-center mt-1.5 truncate" title={chair.owner_name ?? undefined}>
+                      {chair.country_flag} {chair.owner_name ? `${chair.owner_name} (you)` : 'You'}
+                    </p>
                   </div>
                   <span className="font-mono text-xs text-muted">↔</span>
                   <div>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={top.image_url} alt="Match"
                       className="aspect-square w-full object-cover rounded-lg border border-charcoal/10 bg-parchment" />
-                    <p className="font-mono text-xs text-muted text-center mt-1.5">{top.country_flag} {top.country}</p>
+                    <p className="font-mono text-xs text-muted text-center mt-1.5 truncate" title={whoFrom(top)}>{top.country_flag} {whoFrom(top)}</p>
                     <PhotoCredit chair={top} className="text-center" />
                   </div>
                 </div>
@@ -143,6 +145,7 @@ export default function MatchScreen({ chair, matches, compatibility, narrative, 
               ['Rarity Score',             `${chair.rarity_score}/100 — ${rarityLabel(chair.rarity_score)}`],
               ['Structural Integrity',     `${chair.structural_score}% — ${chair.structural_score > 65 ? 'Functional' : 'Spiritually compromised'}`],
               ['Likely Owner',             chair.likely_owner],
+              ...(chair.owner_name ? [['Registered Sitter', chair.owner_name]] : []),
               ['Country of Record',        `${chair.country_flag} ${chair.country}`],
             ].map(([k, v]) => (
               <div key={k} className="grid grid-cols-2 gap-4 px-4 py-3 border-t border-charcoal/6 text-xs font-mono">
@@ -173,7 +176,7 @@ export default function MatchScreen({ chair, matches, compatibility, narrative, 
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={m.image_url} alt="Chair" className="w-12 h-12 object-cover rounded flex-shrink-0 bg-parchment" />
                 <div className="flex-1 min-w-0">
-                  <p className="font-mono text-xs text-charcoal mb-0.5">{m.country_flag} {m.country}</p>
+                  <p className="font-mono text-xs text-charcoal mb-0.5 truncate">{m.country_flag} {whoFrom(m)}</p>
                   <p className="font-mono text-xs text-muted truncate">{m.chair_type}</p>
                   <PhotoCredit chair={m} />
                 </div>
@@ -188,7 +191,7 @@ export default function MatchScreen({ chair, matches, compatibility, narrative, 
 
         <ShareButton
           text={top
-            ? `My chair is a ${chair.chair_type} and it matched a chair from ${top.country_flag} ${top.country} (${compatibility}% compatible). Find your chair's soulmate:`
+            ? `My chair is a ${chair.chair_type} and it matched ${top.owner_name ? `${top.owner_name}'s chair` : 'a chair'} from ${top.country_flag} ${top.country} (${compatibility}% compatible). Find your chair's soulmate:`
             : `My chair is a ${chair.chair_type}. Find your chair's soulmate:`}
         />
 
@@ -217,6 +220,11 @@ function PhotoCredit({ chair, className = '' }: { chair: { credit?: string | nul
 }
 
 /** Share the result (phone share sheet), or copy it when sharing isn't available */
+/** "Priya, India" when the uploader left a name, otherwise just "India" */
+function whoFrom(c: { country: string; owner_name?: string | null }): string {
+  return c.owner_name ? `${c.owner_name}, ${c.country}` : c.country
+}
+
 function ShareButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false)
   async function share() {
