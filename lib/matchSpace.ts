@@ -75,3 +75,44 @@ export function matchScore(similarity: number): number {
   const t = (similarity - SCORE_FLOOR) / (SCORE_CEIL - SCORE_FLOOR)
   return Math.round(Math.min(1, Math.max(0, t)) * 1000) / 1000
 }
+
+function cosineSim(a: number[], b: number[]): number {
+  if (a.length !== b.length || a.length === 0) return 0
+  let d = 0, na = 0, nb = 0
+  for (let i = 0; i < a.length; i++) { d += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i] }
+  return na && nb ? d / Math.sqrt(na * nb) : 0
+}
+
+// Two rows are the same photo (saved again, resized or recompressed) when
+// both raw CLIP and raw DINOv2 similarity are above this. Measured on the
+// live table: re-uploads of one photo score 0.98 or more on both, while the
+// closest two different photos reach 0.96 on CLIP but only 0.88 on DINOv2.
+export const SAME_PHOTO = 0.95
+
+export function samePhoto(clipA: number[], dinoA: number[], clipB: number[], dinoB: number[]): boolean {
+  return cosineSim(clipA, clipB) > SAME_PHOTO && cosineSim(dinoA, dinoB) > SAME_PHOTO
+}
+
+export interface Candidate<T> { row: T; clip: number[]; dino: number[] }
+export type Ranked<T> = T & { similarity: number }
+
+/** Rank stored chairs against a new photo.
+ *  - Rows that are the new photo itself (uploaded before) are left out.
+ *  - `ranked` is every other row, best first, with the raw blended similarity.
+ *  - `top` is the best `limit` rows with repeat uploads of one photo shown once. */
+export function rankMatches<T>(
+  clip: number[], dino: number[], candidates: Candidate<T>[], limit = 5,
+): { ranked: Ranked<T>[]; top: Ranked<T>[] } {
+  const query = matchFeatures(clip, dino)
+  const scored = candidates
+    .filter(c => !samePhoto(clip, dino, c.clip, c.dino))
+    .map(c => ({ c, similarity: chairSimilarity(query, matchFeatures(c.clip, c.dino)) }))
+    .sort((a, b) => b.similarity - a.similarity)
+  const kept: typeof scored = []
+  for (const s of scored) {
+    if (kept.length === limit) break
+    if (!kept.some(k => samePhoto(k.c.clip, k.c.dino, s.c.clip, s.c.dino))) kept.push(s)
+  }
+  const out = (s: (typeof scored)[number]): Ranked<T> => ({ ...s.c.row, similarity: s.similarity })
+  return { ranked: scored.map(out), top: kept.map(out) }
+}

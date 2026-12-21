@@ -2,9 +2,9 @@ import type { NextApiRequest, NextApiResponse } from 'next'
 import { v4 as uuidv4 } from 'uuid'
 import { supabaseAdmin, BackendNotConfiguredError } from '../../lib/supabase'
 import {
-  cosine, processImage, parseEmbedding, InvalidImageError, EMBED_VERSION,
+  processImage, parseEmbedding, InvalidImageError, EMBED_VERSION,
 } from '../../lib/analysis'
-import { chairSimilarity, matchFeatures, matchScore } from '../../lib/matchSpace'
+import { matchScore, rankMatches, Candidate } from '../../lib/matchSpace'
 import { DINO_DIMS } from '../../lib/dino'
 import { buildReport } from '../../lib/report'
 import { allowUpload, UPLOAD_LIMIT } from '../../lib/rateLimit'
@@ -23,8 +23,6 @@ export const config = {
 }
 
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024
-// Raw CLIP similarity above this means the very same photo (re-encoded at most)
-const SAME_PHOTO = 0.995
 // Starter chairs have hand-checked types. When one is at least this close
 // (raw blended similarity), the new chair takes its type: on the 77 starter
 // chairs, leave-one-out, that got 48 types exactly right against 40 for
@@ -115,24 +113,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (seeds.error) throw new Error(`DB select seeds: ${seeds.error.message}`)
     const candidates = [...(recent.data ?? []), ...(seeds.data ?? [])]
 
-    const query = matchFeatures(embedding, dino)
     const seedIds = new Set((seeds.data ?? []).map(r => r.id))
-    const matches: MatchedChair[] = []
+    const usable: Candidate<Omit<MatchedChair, 'similarity'>>[] = []
     for (const row of candidates as unknown as Record<string, unknown>[]) {
       const emb = parseEmbedding(row.embedding)
       const dinoEmb = parseEmbedding(row.dino_embedding, DINO_DIMS)
       if (!emb || !dinoEmb) continue
-      // The same photo uploaded again is not a match, it's the same chair
-      if (cosine(embedding, emb) > SAME_PHOTO) continue
       const { embedding: _e, dino_embedding: _d, ...rest } = row
-      matches.push({
-        ...(rest as unknown as Omit<MatchedChair, 'similarity'>),
-        similarity: chairSimilarity(query, matchFeatures(emb, dinoEmb)),
-      })
+      usable.push({ row: rest as unknown as Omit<MatchedChair, 'similarity'>, clip: emb, dino: dinoEmb })
     }
-    matches.sort((a, b) => b.similarity - a.similarity)
+    // The same photo uploaded before is left out: it is not a match, it is the
+    // same chair. A photo someone else uploaded twice is listed once.
+    const { ranked: matches, top } = rankMatches(embedding, dino, usable, 5)
     // similarity goes out as a 0..1 match score, not the raw value
-    const top5 = matches.slice(0, 5).map(m => ({ ...m, similarity: matchScore(m.similarity) }))
+    const top5 = top.map(m => ({ ...m, similarity: matchScore(m.similarity) }))
 
     // --- Chair report, read from the photo by CLIP ----------------------
     // (the type comes from a close starter chair when there is one)
