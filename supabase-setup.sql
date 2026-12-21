@@ -54,7 +54,7 @@ DROP POLICY IF EXISTS "service can write" ON chairs;
 -- 4. Starter chairs
 -- Don't insert them here. After the table and bucket exist, run
 --   npm run seed
--- which loads 77 real chair photos (Wikimedia Commons, with credits) from
+-- which loads 82 real chair photos (Wikimedia Commons, with credits) from
 -- data/starter-chairs.json, embeddings included.
 -- Older versions of this file inserted 8 demo rows with random
 -- picsum.photos pictures (not chairs). Remove them with:
