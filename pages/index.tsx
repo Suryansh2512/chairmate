@@ -5,6 +5,7 @@ import UploadZone from '../components/UploadZone'
 import LoadingScreen from '../components/LoadingScreen'
 import MatchScreen from '../components/MatchScreen'
 import Gallery from '../components/Gallery'
+import ExampleMatch from '../components/ExampleMatch'
 import { COUNTRIES, UploadResponse } from '../lib/types'
 import { checkOwnerName, OWNER_NAME_MAX } from '../lib/ownerName'
 
@@ -131,7 +132,7 @@ export default function Home() {
       <main className="min-h-screen bg-cream">
 
         {/* Hero */}
-        <section className="min-h-[90vh] flex flex-col items-center justify-center px-4 text-center">
+        <section className="min-h-[75vh] flex flex-col items-center justify-center px-4 text-center">
           <p className="font-mono text-xs tracking-[.35em] text-muted mb-6 uppercase">
             The Global Chair Matching Protocol
           </p>
@@ -152,6 +153,9 @@ export default function Home() {
             Divided by borders. United by chairs.
           </p>
         </section>
+
+        {/* Example result, so visitors see what they get before uploading */}
+        <ExampleMatch onStart={() => uploadRef.current?.scrollIntoView({ behavior: 'smooth' })} />
 
         {/* Upload section */}
         <section ref={uploadRef} className="py-20 px-4 border-t border-charcoal/8">

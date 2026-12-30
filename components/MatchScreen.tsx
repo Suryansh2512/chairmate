@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { UploadResponse, rarityLabel, weakMatchNote, WEAK_MATCH_BELOW } from '../lib/types'
+import RarityReveal from './RarityReveal'
 
 interface Props extends UploadResponse {
   onReset: () => void
@@ -105,17 +106,17 @@ export default function MatchScreen({ chair, matches, compatibility, narrative, 
               </div>
             )}
 
+            {/* Rarity is the punchline, so it gets its own big card */}
+            <div className="mb-2.5">
+              <RarityReveal score={chair.rarity_score} />
+            </div>
+
             {/* Stat grid */}
             <div className="grid grid-cols-2 gap-2.5">
-              {[
-                { label: 'Rarity', val: rarityLabel(chair.rarity_score) },
-                { label: 'Likely Owner', val: chair.likely_owner },
-              ].map(s => (
-                <div key={s.label} className="border border-charcoal/10 rounded-lg p-3 bg-parchment/30">
-                  <p className="font-mono text-xs text-muted mb-1">{s.label}</p>
-                  <p className="font-mono text-xs text-charcoal leading-snug">{s.val}</p>
-                </div>
-              ))}
+              <div className="col-span-2 border border-charcoal/10 rounded-lg p-3 bg-parchment/30">
+                <p className="font-mono text-xs text-muted mb-1">Likely Owner</p>
+                <p className="font-mono text-xs text-charcoal leading-snug">{chair.likely_owner}</p>
+              </div>
               {[
                 { label: 'Student Probability', val: chair.student_prob },
                 { label: 'Emotional Resilience', val: chair.emotional_score },
