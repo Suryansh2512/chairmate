@@ -6,12 +6,20 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "postinstall": "prisma generate",
-    "db:deploy": "prisma migrate deploy",
-    "db:seed": "prisma db seed"
+    "predev": "node scripts/prisma.mjs generate",
+    "prebuild": "node scripts/prisma.mjs generate",
+    "postinstall": "node scripts/prisma.mjs generate",
+    "typecheck": "tsc --noEmit",
+    "db:generate": "node scripts/prisma.mjs generate",
+    "db:migrate": "node scripts/prisma.mjs migrate dev",
+    "db:deploy": "node scripts/prisma.mjs migrate deploy",
+    "db:push": "node scripts/prisma.mjs db push",
+    "db:seed": "node scripts/prisma.mjs db seed",
+    "db:studio": "node scripts/prisma.mjs studio",
+    "db:reset": "node scripts/prisma.mjs migrate reset --force"
   },
   "prisma": {
-    "seed": "node --import tsx/esm prisma/seed.ts"
+    "seed": "node --import tsx prisma/seed.ts"
   },
   "dependencies": {
     "@auth/prisma-adapter": "^2.11.3",

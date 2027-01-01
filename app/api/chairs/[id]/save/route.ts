@@ -1,10 +1,17 @@
 import { auth } from '@/auth'
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/db'
+import { isUniqueConstraintError, parseChairId } from '@/lib/api'
 
+/**
+ * POST   /api/chairs/[id]/save  -> bookmark a chair
+ * DELETE /api/chairs/[id]/save  -> remove a bookmark
+ *
+ * Both verbs are idempotent.
+ */
 export async function POST(
-  request: Request,
-  { params }: { params: Promise<{ id: string }> }
+  _request: Request,
+  { params }: { params: Promise<{ id: string }> },
 ) {
   try {
     const session = await auth()
@@ -13,33 +20,41 @@ export async function POST(
     }
 
     const { id } = await params
-    const chairId = parseInt(id)
-    const userId = session.user.id
-
-    const existingSave = await prisma.savedItem.findUnique({
-      where: {
-        userId_chairId: { userId, chairId },
-      },
-    })
-
-    if (existingSave) {
-      return NextResponse.json({ error: 'Already saved' }, { status: 400 })
+    const chairId = parseChairId(id)
+    if (chairId === null) {
+      return NextResponse.json({ error: 'Invalid chair id' }, { status: 400 })
     }
 
-    await prisma.savedItem.create({
-      data: { userId, chairId },
-    })
+    const userId = session.user.id
 
-    return NextResponse.json({ message: 'Saved successfully' })
+    const chair = await prisma.chair.findUnique({
+      where: { id: chairId },
+      select: { id: true },
+    })
+    if (!chair) {
+      return NextResponse.json({ error: 'Chair not found' }, { status: 404 })
+    }
+
+    try {
+      await prisma.savedItem.create({ data: { userId, chairId } })
+    } catch (error) {
+      // Already saved - nothing to do.
+      if (!isUniqueConstraintError(error)) throw error
+    }
+
+    return NextResponse.json({ saved: true })
   } catch (error) {
     console.error('Error saving chair:', error)
-    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 })
+    return NextResponse.json(
+      { error: 'Unable to save the chair right now.' },
+      { status: 500 },
+    )
   }
 }
 
 export async function DELETE(
-  request: Request,
-  { params }: { params: Promise<{ id: string }> }
+  _request: Request,
+  { params }: { params: Promise<{ id: string }> },
 ) {
   try {
     const session = await auth()
@@ -48,18 +63,21 @@ export async function DELETE(
     }
 
     const { id } = await params
-    const chairId = parseInt(id)
+    const chairId = parseChairId(id)
+    if (chairId === null) {
+      return NextResponse.json({ error: 'Invalid chair id' }, { status: 400 })
+    }
+
     const userId = session.user.id
 
-    await prisma.savedItem.delete({
-      where: {
-        userId_chairId: { userId, chairId },
-      },
-    })
+    await prisma.savedItem.deleteMany({ where: { userId, chairId } })
 
-    return NextResponse.json({ message: 'Unsaved successfully' })
+    return NextResponse.json({ saved: false })
   } catch (error) {
     console.error('Error unsaving chair:', error)
-    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 })
+    return NextResponse.json(
+      { error: 'Unable to unsave the chair right now.' },
+      { status: 500 },
+    )
   }
 }

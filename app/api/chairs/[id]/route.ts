@@ -1,14 +1,19 @@
-import { auth } from '@/auth'
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/db'
+import { parseChairId } from '@/lib/api'
 
 export async function GET(
-  request: Request,
-  { params }: { params: Promise<{ id: string }> }
+  _request: Request,
+  { params }: { params: Promise<{ id: string }> },
 ) {
+  const { id } = await params
+  const chairId = parseChairId(id)
+
+  if (chairId === null) {
+    return NextResponse.json({ error: 'Invalid chair id' }, { status: 400 })
+  }
+
   try {
-    const { id } = await params
-    const chairId = parseInt(id)
     const chair = await prisma.chair.findUnique({
       where: { id: chairId },
     })
@@ -20,6 +25,9 @@ export async function GET(
     return NextResponse.json(chair)
   } catch (error) {
     console.error('Error fetching chair:', error)
-    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 })
+    return NextResponse.json(
+      { error: 'Unable to load the chair right now.' },
+      { status: 500 },
+    )
   }
 }

@@ -13,8 +13,14 @@ __v0_jsx-dev-runtime.ts
 # Local databases
 *.db
 *.db-journal
+*.db-shm
+*.db-wal
+
+# Build artifacts
+.next/
+node_modules/
+*.tsbuildinfo
+next-env.d.ts
 
 # Common ignores
-node_modules
-.next/
 .DS_Store

@@ -68,6 +68,8 @@ model Chair {
   image      String
   likedBy    Like[]
   savedBy    SavedItem[]
+
+  @@unique([name, maker])
 }
 
 model Like {
